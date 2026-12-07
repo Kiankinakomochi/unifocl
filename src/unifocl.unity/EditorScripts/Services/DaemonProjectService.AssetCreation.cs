@@ -197,7 +197,7 @@ namespace UniFocl.EditorBridge
 
                         if (!string.IsNullOrWhiteSpace(createdPath))
                         {
-                            createdPaths.Add(createdPath);
+                            createdPaths.Add(createdPath!);
                         }
                     }
                 }
@@ -222,7 +222,7 @@ namespace UniFocl.EditorBridge
 
                 if (!string.IsNullOrWhiteSpace(createError))
                 {
-                    return JsonUtility.ToJson(new ProjectCommandResponse { ok = false, message = createError });
+                    return JsonUtility.ToJson(new ProjectCommandResponse { ok = false, message = createError! });
                 }
 
                 // Targeted imports are preferred over full Refresh when we know exact paths.
@@ -821,7 +821,7 @@ $"{{\n  \"name\": \"{name}\",\n  \"maps\": [],\n  \"controlSchemes\": []\n}}";
         {
             var baseName = string.IsNullOrWhiteSpace(requestedName)
                 ? $"New{canonicalType}"
-                : requestedName.Trim();
+                : requestedName!.Trim();
             return count <= 1 ? baseName : $"{baseName}_{index + 1}";
         }
 
