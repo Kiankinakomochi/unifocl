@@ -339,7 +339,7 @@ namespace UniFocl.EditorBridge
                 return false;
             }
 
-            return DaemonMutationCommandDispatcher.TryGetStatus(requestId, out status);
+            return DaemonMutationCommandDispatcher.TryGetStatus(requestId!, out status);
         }
 
         internal static Task<string> ExecuteMutationWorkerAsync(ProjectCommandRequest request)
@@ -1549,7 +1549,7 @@ namespace UniFocl.EditorBridge
                 return false;
             }
 
-            var segments = packageId.Split(new[] { '.' }, StringSplitOptions.RemoveEmptyEntries);
+            var segments = packageId!.Split(new[] { '.' }, StringSplitOptions.RemoveEmptyEntries);
             if (segments.Length < 2)
             {
                 return false;
