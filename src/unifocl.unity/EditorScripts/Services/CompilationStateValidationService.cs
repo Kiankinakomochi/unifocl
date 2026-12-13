@@ -36,12 +36,23 @@ namespace UniFocl.EditorBridge
             public static ValidationResult Failure(string code, string message) => new(false, code, message);
         }
 
+        public const string AlreadyCompilingCode = "already-compiling";
+
         public static ValidationResult Validate()
         {
+            if (Application.isBatchMode)
+            {
+                // CLIDaemon.StartServer never returns to the editor loop, so a queued compile would never
+                // run and would leave isCompiling stuck on true.
+                return ValidationResult.Failure(
+                    "host-mode",
+                    "compile request requires Bridge mode. In Host mode Unity compiles scripts only at startup; run /close, then /open.");
+            }
+
             if (EditorApplication.isCompiling)
             {
                 return ValidationResult.Failure(
-                    "already-compiling",
+                    AlreadyCompilingCode,
                     "Compilation is already in progress. Wait for it to finish before requesting another compile.");
             }
 

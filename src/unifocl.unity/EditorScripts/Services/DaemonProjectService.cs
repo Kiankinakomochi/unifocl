@@ -1309,6 +1309,28 @@ namespace UniFocl.EditorBridge
             string lockDir = Path.Combine(projectRoot, "Temp");
 
             CompilationStateValidationService.ValidationResult validation = CompilationStateValidationService.Validate();
+
+            // A plain request is already satisfied by the running compile. --wait and --force are not: the
+            // caller needs a result for its own request, or a clean build this compile is not doing.
+            if (validation.ErrorCode == CompilationStateValidationService.AlreadyCompilingCode
+                && !tracked
+                && !payload.forceRecompile)
+            {
+                return JsonUtility.ToJson(new ProjectCommandResponse
+                {
+                    ok = true,
+                    message = "a compile is already in progress, so no new one was queued; request again after it finishes if scripts changed since it started",
+                    kind = "compile-request",
+                    content = JsonUtility.ToJson(new CompileRequestResponseExtras
+                    {
+                        requestId = requestId,
+                        tracked = false,
+                        resultPath = string.Empty,
+                        lockDir = lockDir
+                    })
+                });
+            }
+
             if (!validation.IsValid)
             {
                 if (tracked)
