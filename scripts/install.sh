@@ -1,5 +1,5 @@
 #!/bin/sh
-# unifocl installer for macOS (Apple Silicon)
+# unifocl installer for macOS (Apple Silicon) and Linux (x86_64)
 # Usage:
 #   curl -fsSL https://raw.githubusercontent.com/Kiankinakomochi/unifocl/main/scripts/install.sh | sh
 #   # or with a specific version:
@@ -10,20 +10,31 @@
 set -e
 
 REPO="Kiankinakomochi/unifocl"
-INSTALL_DIR="/usr/local/bin"
 
-# ── Architecture check ──────────────────────────────────────────────────────
+# ── Platform check ──────────────────────────────────────────────────────────
+OS=$(uname -s)
 ARCH=$(uname -m)
-case "$ARCH" in
-  arm64) PLATFORM="macos-arm64" ;;
-  x86_64)
+case "$OS/$ARCH" in
+  Darwin/arm64)
+    PLATFORM="macos-arm64"
+    INSTALL_DIR="/usr/local/bin"
+    ;;
+  Linux/x86_64)
+    PLATFORM="linux-x64"
+    INSTALL_DIR="${HOME:?HOME must be set}/.local/bin"
+    ;;
+  Darwin/x86_64)
     echo "Intel (x86_64) Macs are not currently supported by the direct installer."
     echo "Please use Homebrew instead (works on Intel via Rosetta 2):"
     echo "  brew tap Kiankinakomochi/unifocl && brew install unifocl"
     exit 1
     ;;
+  Linux/*)
+    echo "Unsupported architecture: $ARCH. Linux builds are available for x86_64 only."
+    exit 1
+    ;;
   *)
-    echo "Unsupported architecture: $ARCH"
+    echo "Unsupported platform: $OS $ARCH"
     exit 1
     ;;
 esac
@@ -47,7 +58,19 @@ trap 'rm -rf "$TMP"' EXIT
 
 # ── Download ─────────────────────────────────────────────────────────────────
 echo "Downloading unifocl ${VERSION} (${PLATFORM})..."
-curl -fsSL --progress-bar "$URL" -o "$TMP/unifocl.tar.gz"
+HTTP_STATUS=$(curl -fsSL --progress-bar -w '%{http_code}' "$URL" -o "$TMP/unifocl.tar.gz") || {
+  if [ "$HTTP_STATUS" = "404" ]; then
+    echo "unifocl ${VERSION} has no ${PLATFORM} build, or that version does not exist."
+    if [ "$PLATFORM" = "linux-x64" ]; then
+      echo "Releases up to 3.19.1 were published without a Linux build."
+    fi
+    echo "See https://github.com/${REPO}/releases for versions that include unifocl-<version>-${PLATFORM}.tar.gz,"
+    echo "then set VERSION= to install one."
+  else
+    echo "Failed to download $URL"
+  fi
+  exit 1
+}
 curl -fsSL --progress-bar "$CHECKSUM_URL" -o "$TMP/checksums.txt"
 
 # ── Verify checksum (required) ──────────────────────────────────────────────
@@ -104,7 +127,14 @@ fi
 
 # ── Install ──────────────────────────────────────────────────────────────────
 echo "Installing to ${INSTALL_DIR}/unifocl..."
-if [ -w "$INSTALL_DIR" ]; then
+if [ "$OS" = "Linux" ]; then
+  # Rename into place: an install that fails midway must not leave a broken binary.
+  mkdir -p "$INSTALL_DIR"
+  STAGED="$INSTALL_DIR/.unifocl.install-$$"
+  trap 'rm -rf "$TMP" "$STAGED"' EXIT
+  install -m 755 "$TMP/unifocl" "$STAGED"
+  mv -f "$STAGED" "$INSTALL_DIR/unifocl"
+elif [ -w "$INSTALL_DIR" ]; then
   install -m 755 "$TMP/unifocl" "$INSTALL_DIR/unifocl"
 else
   sudo install -m 755 "$TMP/unifocl" "$INSTALL_DIR/unifocl"
@@ -113,4 +143,13 @@ fi
 # ── Done ─────────────────────────────────────────────────────────────────────
 echo ""
 echo "unifocl ${VERSION} installed successfully."
+case ":$PATH:" in
+  *":$INSTALL_DIR:"*) ;;
+  *)
+    if [ "$OS" = "Linux" ]; then
+      echo "$INSTALL_DIR is not in your PATH. Add this line to your shell profile:"
+      echo "  export PATH=\"$INSTALL_DIR:\$PATH\""
+    fi
+    ;;
+esac
 echo "Run 'unifocl --version' to verify."

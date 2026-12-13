@@ -53,6 +53,16 @@ winget install unifocl
 iwr -useb https://raw.githubusercontent.com/Kiankinakomochi/unifocl/main/scripts/install.ps1 | iex
 ```
 
+### Linux (x86_64)
+
+**Shell Installer:**
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Kiankinakomochi/unifocl/main/scripts/install.sh | sh
+```
+
+Installs to `~/.local/bin` without `sudo`; add that directory to your `PATH` if it is not there yet. The binary needs glibc and ICU (`icu` / `libicu`, present on most desktop distributions). Releases up to 3.19.1 have no Linux build, and there is no Linux arm64 build. `unifocl update` replaces the installed binary with the latest release.
+
 ### Manual Download
 
 Download pre-built archives from the [latest GitHub release](https://github.com/Kiankinakomochi/unifocl/releases/latest) and place the binary anywhere in your `PATH`.
