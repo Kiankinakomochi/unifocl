@@ -189,7 +189,7 @@ internal sealed partial class RuntimeCommandService
     {
         if (DaemonControlService.GetPort(session) is not int port)
         {
-            log("[yellow]compile[/]: daemon not running — start with /open");
+            log("[red]error[/]: compile: daemon not running — start with /open");
             return;
         }
 
@@ -213,7 +213,7 @@ internal sealed partial class RuntimeCommandService
 
         if (!response.Ok)
         {
-            log($"[red]compile[/]: rejected — {Markup.Escape(response.Message)}");
+            log(FormatCompileRequestFailure(response));
             return;
         }
 
@@ -252,7 +252,7 @@ internal sealed partial class RuntimeCommandService
                 ReportCompileResult(waitResult.Payload, log);
                 break;
             case CompileCompletionWaiter.WaitOutcome.TimedOut:
-                log($"[yellow]compile[/]: {Markup.Escape(waitResult.Diagnostic ?? "timed out")}");
+                log($"[red]error[/]: compile: timeout — {Markup.Escape(waitResult.Diagnostic ?? "compile did not settle")}");
                 if (waitResult.Payload is not null)
                 {
                     ReportCompileResult(waitResult.Payload, log);
@@ -262,6 +262,18 @@ internal sealed partial class RuntimeCommandService
                 log("[yellow]compile[/]: wait cancelled");
                 break;
         }
+    }
+
+    /// <summary>
+    /// Only the editor can reject a compile. A transport failure leaves the outcome unknown: the request
+    /// may well be running, with its reply lost to the domain reload it caused.
+    /// </summary>
+    internal static string FormatCompileRequestFailure(ProjectCommandResponseDto response)
+    {
+        var isRejection = string.Equals(response.Kind, "compile-request", StringComparison.Ordinal)
+                          || response.Message.StartsWith(ProjectDaemonBridge.StubbedBridgePrefix, StringComparison.Ordinal);
+        var verdict = isRejection ? "rejected" : "outcome unknown, no reply from the daemon";
+        return $"[red]error[/]: compile: {verdict} — {Markup.Escape(response.Message)}";
     }
 
     private static CompileRequestExtrasDto? TryParseCompileExtras(string? content)
@@ -281,7 +293,7 @@ internal sealed partial class RuntimeCommandService
         }
     }
 
-    private static void ReportCompileResult(CompilePersistedResultDto? payload, Action<string> log)
+    internal static void ReportCompileResult(CompilePersistedResultDto? payload, Action<string> log)
     {
         if (payload is null)
         {
@@ -295,7 +307,7 @@ internal sealed partial class RuntimeCommandService
                 log($"[green]compile[/]: success ({payload.WarningCount} warning(s))");
                 break;
             case "errors":
-                log($"[red]compile[/]: {payload.ErrorCount} error(s), {payload.WarningCount} warning(s)");
+                log($"[red]error[/]: compile: {payload.ErrorCount} error(s), {payload.WarningCount} warning(s)");
                 foreach (var err in payload.Errors.Take(10))
                 {
                     var loc = string.IsNullOrEmpty(err.File) ? "" : $" {err.File}:{err.Line}";
@@ -307,7 +319,7 @@ internal sealed partial class RuntimeCommandService
                 }
                 break;
             case "rejected":
-                log($"[red]compile[/]: rejected — {Markup.Escape(payload.Message)}");
+                log($"[red]error[/]: compile: rejected — {Markup.Escape(payload.Message)}");
                 break;
             case "indeterminate":
                 log($"[yellow]compile[/]: indeterminate — {Markup.Escape(payload.Message)}");
@@ -977,7 +989,7 @@ internal sealed partial class RuntimeCommandService
     {
         if (session.Mode == CliMode.Project && !string.IsNullOrWhiteSpace(session.CurrentProjectPath))
             return true;
-        log($"[yellow]{label}[/]: open a project first with /open");
+        log($"[red]error[/]: {label}: open a project first with /open");
         return false;
     }
 
