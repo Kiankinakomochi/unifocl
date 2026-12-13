@@ -72,7 +72,7 @@ internal static class CliCommandCatalog
             new("/build artifact-metadata", "Read last build artifact metadata from cached build report", "/build artifact-metadata", "build"),
             new("/build failure-classify", "Classify failures from last build report", "/build failure-classify", "build"),
             new("/build report", "Full build report: preflight + artifacts + failure classification", "/build report", "build"),
-            new("/build scenes set <json-array>", "Set the build scene list programmatically from a JSON array of paths", "/build scenes set", "build"),
+            new("/build scenes set <json-array>", "Replace the build scene list with a JSON array of scene paths, all enabled (SafeWrite)", "/build scenes set", "build"),
 
             // ── validate ──────────────────────────────────────────────────
             new("/validate <scene-list|missing-scripts|packages|build-settings|asmdef|asset-refs|addressables|scripts|all>", "Run project validation checks", "/validate", "validate"),
@@ -156,6 +156,7 @@ internal static class CliCommandCatalog
             // ── asset ─────────────────────────────────────────────────────
             new("/asset rename <path> <new-name>", "Rename an asset at the given path (DestructiveWrite, requires approval)", "/asset rename", "asset"),
             new("/asset remove <path>", "Delete an asset at the given path (DestructiveWrite, requires approval)", "/asset remove", "asset"),
+            new("/asset create-script <name> <path>", "Create a C# script; path is a folder under Assets or the target .cs file, quote paths with spaces (SafeWrite)", "/asset create-script", "asset"),
             new("/asset describe <path> [--engine blip|clip]", "Describe asset visually using local BLIP/CLIP model (SafeRead)", "/asset describe", "asset"),
             new("/asset get <path> [<field>]", "Read serialized fields from a ScriptableObject or asset importer; quote paths with spaces (SafeRead)", "/asset get", "asset"),
             new("/asset set <path> <field> <value>", "Write a serialized field on a ScriptableObject or asset importer; quote paths with spaces (SafeWrite)", "/asset set", "asset"),
@@ -396,6 +397,7 @@ internal static class CliCommandCatalog
             // ── asset ─────────────────────────────────────────────────────
             new("asset rename <path> <new-name>", "Rename an asset at the given path (quote paths with spaces)", "asset rename", "asset"),
             new("asset remove <path>", "Delete an asset at the given path (quote paths with spaces)", "asset remove", "asset"),
+            new("asset create-script <name> <path>", "Create a C# script; path is a folder under Assets or the target .cs file, quote paths with spaces", "asset create-script", "asset"),
             new("asset get <path> [<field>]", "Read serialized fields from a ScriptableObject or asset importer; quote paths with spaces", "asset get", "asset"),
             new("asset set <path> <field> <value>", "Write a serialized field on a ScriptableObject or asset importer; quote paths with spaces", "asset set", "asset"),
             new("asset refresh [<path>]", "Trigger AssetDatabase.Refresh or targeted reimport of a single asset", "asset refresh", "asset"),

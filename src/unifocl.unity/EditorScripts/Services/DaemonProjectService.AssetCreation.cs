@@ -83,7 +83,9 @@ namespace UniFocl.EditorBridge
                 }
 
                 var assetPath = request.assetPath;
-                if (AssetDatabase.LoadAssetAtPath<UnityEngine.Object>(assetPath) is not null)
+                var absolutePath = Path.Combine(GetProjectRoot(), assetPath.Replace('/', Path.DirectorySeparatorChar));
+                // A file Unity has not imported yet is unknown to AssetDatabase and would be overwritten below.
+                if (File.Exists(absolutePath) || AssetDatabase.LoadAssetAtPath<UnityEngine.Object>(assetPath) is not null)
                 {
                     return JsonUtility.ToJson(new ProjectCommandResponse { ok = false, message = $"asset already exists: {assetPath}" });
                 }
@@ -121,7 +123,6 @@ namespace UniFocl.EditorBridge
                     });
                 }
 
-                var absolutePath = Path.Combine(GetProjectRoot(), assetPath.Replace('/', Path.DirectorySeparatorChar));
                 Directory.CreateDirectory(Path.GetDirectoryName(absolutePath) ?? GetProjectRoot());
                 File.WriteAllText(absolutePath, request.content);
                 AssetDatabase.ImportAsset(assetPath, ImportAssetOptions.ForceUpdate);

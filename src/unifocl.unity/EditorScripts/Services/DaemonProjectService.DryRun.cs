@@ -15,6 +15,7 @@ namespace UniFocl.EditorBridge
                    || action.Equals("remove-asset", StringComparison.OrdinalIgnoreCase)
                    || action.Equals("mk-script", StringComparison.OrdinalIgnoreCase)
                    || action.Equals("mk-asset", StringComparison.OrdinalIgnoreCase)
+                   || action.Equals("build-scenes-set", StringComparison.OrdinalIgnoreCase)
                    || action.Equals("addressables-cli", StringComparison.OrdinalIgnoreCase);
         }
 
