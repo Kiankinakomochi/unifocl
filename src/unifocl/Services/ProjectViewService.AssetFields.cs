@@ -250,6 +250,74 @@ internal sealed partial class ProjectViewService
         }
     }
 
+    // ── asset create-script ─────────────────────────────────────────────────
+
+    private async Task<bool> HandleAssetCreateScriptAsync(
+        IReadOnlyList<string> tokens,
+        CliSessionState session,
+        List<string> outputs,
+        DaemonControlService daemonControlService,
+        DaemonRuntime daemonRuntime)
+    {
+        var projectPath = session.CurrentProjectPath!;
+        if (!AssetCreateScriptArguments.TryResolve(tokens, projectPath, out var typeName, out var assetPath, out var error))
+        {
+            // "error:" survives markup stripping, so one-shot callers get a nonzero exit code.
+            outputs.Add($"[red]error[/]: asset create-script: {EscapeMarkup(error)}");
+            return true;
+        }
+
+        if (!EnsureVcsSetupForMutation(session, outputs))
+        {
+            return true;
+        }
+
+        await EnsureModeContextAsync(session, daemonControlService, daemonRuntime);
+
+        var state = session.ProjectView;
+        state.DbState = ProjectDbState.LockedImporting;
+        try
+        {
+            var content = ProjectViewServiceUtils.ResolveTemplate(projectPath).Content.Replace("#NAME#", typeName);
+            var response = await RunTrackableProgressAsync(
+                session,
+                $"creating script {typeName}.cs",
+                TimeSpan.FromSeconds(8),
+                () => ExecuteProjectCommandAsync(
+                    session,
+                    BuildVcsAwareProjectRequest(
+                        session,
+                        new ProjectCommandRequestDto("mk-script", assetPath, null, content),
+                        assetPath,
+                        assetPath + ".meta")));
+
+            if (!response.Ok)
+            {
+                outputs.Add(ProjectViewServiceUtils.FormatProjectCommandFailure("asset create-script", response.Message));
+                return true;
+            }
+
+            if (response.Kind?.Equals("dry-run", StringComparison.OrdinalIgnoreCase) == true)
+            {
+                if (!TryAppendDryRunDiff(outputs, response.Content))
+                {
+                    outputs.Add($"[i] dry-run: would create {EscapeMarkup(assetPath)}");
+                }
+
+                return true;
+            }
+
+            outputs.Add($"[+] created: {EscapeMarkup(assetPath)}");
+            await SyncAssetIndexAsync(session);
+            ProjectViewTreeUtils.RefreshTree(projectPath, state);
+            return true;
+        }
+        finally
+        {
+            state.DbState = ProjectDbState.IdleSafe;
+        }
+    }
+
     // ── asset refresh ───────────────────────────────────────────────────────
 
     private async Task<bool> HandleAssetRefreshAsync(

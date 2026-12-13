@@ -133,7 +133,7 @@ internal sealed partial class ProjectViewService
         {
             if (tokens.Count < 2)
             {
-                outputs.Add("[x] usage: asset <find|duplicate|get|set|refresh|rename|remove> <...>");
+                outputs.Add("[x] usage: asset <find|duplicate|create-script|get|set|refresh|rename|remove> <...>");
                 handled = true;
             }
             else if (tokens[1].Equals("find", StringComparison.OrdinalIgnoreCase))
@@ -197,9 +197,14 @@ internal sealed partial class ProjectViewService
                 await EnsureModeContextAsync(session, daemonControlService, daemonRuntime);
                 handled = await HandleAssetRemoveByPathAsync(tokens, session, outputs);
             }
+            else if (tokens[1].Equals("create-script", StringComparison.OrdinalIgnoreCase))
+            {
+                handled = await HandleAssetCreateScriptAsync(
+                    tokens, session, outputs, daemonControlService, daemonRuntime);
+            }
             else
             {
-                outputs.Add("[x] usage: asset <find|duplicate|get|set|refresh|rename|remove> <...>");
+                outputs.Add("[x] usage: asset <find|duplicate|create-script|get|set|refresh|rename|remove> <...>");
                 handled = true;
             }
         }
@@ -300,7 +305,8 @@ internal sealed partial class ProjectViewService
             return true;
         }
 
-        outputs.Add($"[x] {guard.Message}");
+        // "error:" survives markup stripping, so one-shot callers get a nonzero exit code.
+        outputs.Add($"[red]error[/]: {guard.Message}");
         return false;
     }
 
