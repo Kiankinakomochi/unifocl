@@ -37,8 +37,8 @@ Merging a PR that contains a `changelog.d/*.md` fragment into `main` runs
 
 1. **aggregate** — consumes the fragments, bumps `CliVersion.cs`, prepends to
    `CHANGELOG.md`, and pushes the bump commit to `main`.
-2. **release** — checks out that new commit, builds the macOS and Windows
-   binaries, attests provenance, and creates the GitHub Release.
+2. **release** — checks out that new commit, builds the macOS, Windows and
+   Linux (x64) binaries, attests provenance, and creates the GitHub Release.
 3. **publish** — pauses for approval on the `publish` environment, then updates
    the Homebrew tap and publishes the npm plugins.
 
