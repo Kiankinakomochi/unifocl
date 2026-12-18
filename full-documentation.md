@@ -68,7 +68,11 @@ Auto-detects installed agent tools (`claude`, `codex`) and writes the required c
 ## Requirements
 
 - **.NET 10** (or later) for the CLI.
-- **Unity 2020.1 or later** for editor scripts. Unity 2022.1+ is recommended — newer APIs (e.g. `FindObjectsByType`) are used when available, with automatic fallbacks for older versions. The Roslyn analyzer integration requires Unity 2022.2+.
+- **Unity 6000.0 or later** for anything that needs an Editor. For older Unity versions, use unifocl v3.
+- **The official Unity CLI** (`unity`). unifocl looks for it in `UNIFOCL_UNITY_CLI`, then on `PATH`, then in `~/.unity/bin`.
+- **The `com.unity.pipeline` package** in your project. `/init` adds it.
+
+Upgrading from v3? See [Migrating to v4](docs/migrating-to-v4.md), which also covers Unity's Terms of Service on automated access.
 
 ## Quick Start
 
@@ -77,7 +81,7 @@ Auto-detects installed agent tools (`claude`, `codex`) and writes the required c
 Launch the interactive shell to navigate your project at the speed of thought.
 
 ```sh
-# Start the unifocl bridge in your project
+# Start the interactive shell
 unifocl
 
 > /open ./MyUnityProject
@@ -113,6 +117,8 @@ unifocl returns a structured diff payload, letting the LLM verify the change bef
 
 Every mutation command supports `--dry-run`. The operation executes inside a Unity Undo group, captures a before/after diff, and immediately reverts—nothing touches the disk until you confirm.
 
+For Unity's own Pipeline commands and third-party ones, `/preview` does the same job: it runs the command in a sandbox, reports the changes, then undoes them.
+
 ### Custom MCP Tools with `[UnifoclCommand]`
 
 Expose your own C# editor methods as live MCP tools:
@@ -141,7 +147,7 @@ unifocl eval 'return Application.productName;'
 unifocl eval 'Undo.RecordObject(Camera.main, "t"); Camera.main.name = "CHANGED";' --dry-run
 ```
 
-Eval uses a dual-compiler strategy (Unity `AssemblyBuilder` in Bridge mode, bundled Roslyn in Host mode) and supports `async`/`await`, custom declarations, timeout protection, and `--dry-run` sandboxing. The entry point is always `async Task<object>`, so `await` works naturally.
+Eval uses a dual-compiler strategy (Unity `AssemblyBuilder` in a GUI Editor, bundled Roslyn in a batchmode Editor) and supports `async`/`await`, custom declarations, timeout protection, and `--dry-run` sandboxing. The entry point is always `async Task<object>`, so `await` works naturally.
 
 ### Asset Describe — Let Agents See Without Vision Tokens
 
@@ -179,8 +185,10 @@ To keep this README clean, detailed technical specifications and command lists h
 
 | Document | Description |
 | --- | --- |
+| [Migrating to v4](docs/migrating-to-v4.md) | New requirements, upgrade steps, removed features, and Unity's Terms of Service. |
 | [Command & TUI Reference](docs/command-reference.md) | Full list of slash commands, contextual operations, keyboard shortcuts, dry-run mechanics, and eval details. |
 | [Agentic Workflow & Architecture](docs/agentic-workflow.md) | Deep dive into the daemon architecture, JSON envelopes, ExecV2 endpoints, concurrent worktrees, and the Persistence Safety Contract. |
+| [Runtime Operations](docs/runtime-operations.md) | Controlling running players: targets, queries, jobs, streams, and scenario files. |
 | [Custom Commands Guide](docs/custom-commands.md) | How to expose your C# methods as MCP tools with `[UnifoclCommand]`. |
 | [MCP Server Architecture](docs/mcp-server-architecture.md) | Built-in MCP server setup, agent JSON configuration, and multi-client guide. |
 | [Editor Compilation](docs/editor-compilation.md) | Details on headless/CI compilation behavior and zero-touch recompilation. |
@@ -240,12 +248,12 @@ This note captures the current, post-fix behavior for `unifocl` one-shot agentic
 ## Concrete Transport Use Cases
 
 1. Native unifocl mutation workflow (recommended default):
-   - Path: `Agent -> unifocl CLI -> daemon HTTP -> Unity`
+   - Path: `Agent -> unifocl CLI -> Unity CLI -> Unity Editor`
    - Use durable lifecycle: `submit -> get_status -> get_result`.
 2. Built-in MCP server workflow (for automation context/lookup):
    - Start `unifocl --mcp-server` (stdio transport).
    - Use MCP tools to query command signatures/descriptions without parsing README/help in prompts.
-   - Keep actual Unity mutations routed through the daemon durable HTTP mutation contract.
+   - Keep actual Unity mutations routed through the durable mutation lifecycle.
 
 ## Best Practices For Future Agents
 
@@ -265,7 +273,7 @@ This note captures the current, post-fix behavior for `unifocl` one-shot agentic
    - same `--session-seed`
    - same daemon attach target/port
    - same project path
-2. Use the built-in MCP server for lookup/context and native daemon HTTP for mutation execution.
+2. Use the built-in MCP server for lookup/context and `exec` for mutation execution.
 3. For mutations, always use durable request lifecycle:
    - `submit -> get_status -> get_result`
    - this remains queryable through Unity compile/reload interruptions
@@ -275,7 +283,7 @@ This note captures the current, post-fix behavior for `unifocl` one-shot agentic
    - run verification dumps per batch instead of per single command
 5. For multi-agent reliability:
    - one mutating agent per worktree
-   - one daemon port per worktree
+   - one Editor per worktree
    - never share mutable worktree state across parallel agents
 
 ## Session-Seed Stability Rules
@@ -356,14 +364,13 @@ Notes:
 - `format` controls payload encoding (`json` or `yaml`).
 - `project`, `mode`, and `attach-port` seed runtime context so commands can execute without interactive setup.
 
-Agentic best-practice profile (native bridge + built-in MCP server):
+Agentic best-practice profile (`exec` + built-in MCP server):
 
-- Use native durable daemon HTTP mutation lifecycle for writes (`submit -> status -> result`).
 - Use `unifocl --mcp-server` when automation needs compact command lookup/context tools over stdio.
-- For project mutations, prefer durable lifecycle calls (`submit -> status -> result`) instead of relying on a single long HTTP response.
+- For project mutations, prefer durable lifecycle calls (`submit -> status -> result`) instead of relying on a single long response.
 - Reuse one `--session-seed` and one daemon attach target per workflow chain to avoid context rehydration churn.
 - For deterministic edits, prefer path-based targeting and perform grouped verification (`/dump hierarchy` + `/dump inspector`) after each mutation batch.
-- For concurrent agents, use one worktree and one daemon port per agent; do not run multiple mutating agents in the same worktree.
+- For concurrent agents, use one worktree per agent; do not run multiple mutating agents in the same worktree.
 
 ## 2. Unified Agentic Envelope
 
@@ -441,9 +448,9 @@ Context handling:
 - If required runtime state is missing (for example no attached daemon for `hierarchy`), response returns `E_MODE_INVALID` with a corrective hint.
 - Unsupported category returns `E_VALIDATION`.
 
-## 5. Daemon ExecV2 Endpoints
+## 5. ExecV2 Service Endpoints
 
-Daemon service mode exposes structured agent endpoints over **UDS** by default (socket at `~/.unifocl-runtime/daemon-{port}.sock`). HTTP access requires `--unsafe-http` at daemon start and the `X-Unifocl-Token` request header.
+unifocl's own service mode (a unifocl process, not the Unity Editor) exposes structured agent endpoints over **UDS** by default (socket at `~/.unifocl-runtime/daemon-{port}.sock`). HTTP access requires `--unsafe-http` at daemon start and the `X-Unifocl-Token` request header.
 
 Endpoint list:
 
@@ -549,7 +556,7 @@ Static OpenAPI contract:
 
 ## 8. Concurrent Worktree Integration (Parallel Agents)
 
-Agentic mode is designed to run safely across multiple autonomous agents by isolating each agent in its own worktree and daemon port.
+Agentic mode is designed to run safely across multiple autonomous agents by isolating each agent in its own worktree, with its own Editor.
 
 Use the built-in orchestration scripts:
 
@@ -576,7 +583,7 @@ src/unifocl/scripts/agent-worktree.sh init-smoke-agentic \
   --project-path .local/agentic-smoke-project \
   --format json
 
-# 4) Open project (provisions/attaches daemon via /open)
+# 4) Open project (attaches to its Editor, or starts one in batchmode)
 dotnet run --project src/unifocl/unifocl.csproj -- \
   exec "/open $(pwd)/../unifocl-agent-a/.local/agentic-smoke-project" \
   --agentic --project "$(pwd)/../unifocl-agent-a/.local/agentic-smoke-project" --mode project
@@ -591,11 +598,11 @@ dotnet run --project src/unifocl/unifocl.csproj -- \
 Concurrency safeguards:
 
 - one agent = one branch + one worktree.
-- one worktree = one daemon port.
+- one worktree = one project path = one Editor.
 - never let multiple agents mutate the same worktree concurrently.
 - tear down completed worktrees via script (`teardown`) or `git worktree remove --force`.
 
-Operating boundaries: no cross-worktree edits, no shared mutable daemon state, no daemon port reuse assumptions.
+Operating boundaries: no cross-worktree edits, no shared Editor.
 
 Smoke project default: `setup-smoke-project` seeds `Packages/manifest.json` with `com.unity.modules.imageconversion`.
 
@@ -607,29 +614,40 @@ unifocl is a .NET console application built for cross-platform compatibility (Wi
 
 1. **CLI Layer:** Handles commands, Spectre.Console human interactions, and stateless agentic routing.
 2. **Mode System:** Manages the context-aware environments (Hierarchy, Project, Inspector).
-3. **Daemon Layer:** A persistent background coordinator that tracks project state and serves as the backend API.
-4. **Bridge Mode Channel:** The communication interface between the daemon and an active Unity Editor/runtime.
+3. **Editor Link:** Sends each Editor request as a `unifocl.bridge` Pipeline command through the official Unity CLI.
+4. **Editor Package:** The unifocl code inside the Unity Editor, which registers those commands and runs them.
 
-### The unifocl Daemon
+### How unifocl Reaches the Editor
 
-The daemon is a localhost control process, not a kernel/OS-level file mutation service.
+```
+unifocl CLI / MCP server
+     |  unity mcp (kept running), or unity command (one process per call)
+     v
+Unity CLI
+     |
+     v
+com.unity.pipeline in the Unity Editor
+     |  unifocl.bridge commands
+     v
+unifocl Editor package
+```
 
-Current implementation summary:
+- **The Editor has no unifocl listener.** Every request goes through the Unity CLI. Requests never fall back to HTTP.
+- **One `unity mcp` process per project** stays running while unifocl runs, so a call takes milliseconds. Commands that the MCP server hides fall back to `unity command`.
+- **`/open` uses the Editor that already has the project open**, GUI or batchmode. If there is none, it starts one with `unity open --batchmode --until-ready`.
+- **`/close` shuts down batchmode Editors only.** A GUI Editor stays open. Closing does not save; scenes whose unsaved changes were dropped are listed as a warning.
+- **Batchmode Editors that unifocl starts quit when idle**, after 600 seconds without a unifocl command. Set `UNIFOCL_EDITOR_IDLE_TIMEOUT_SECONDS` to change this.
+- **The port shown for a project is an id** derived from the project path. Nothing listens on it.
 
-- **External transport (CLI <-> unifocl daemon):** The CLI and agents communicate with the unifocl daemon over a **Unix Domain Socket** (`~/.unifocl-runtime/daemon-{port}.sock`, chmod 0600) by default. An HTTP listener on `127.0.0.1:<port>` is only started when the daemon is launched with `--unsafe-http`, and requires the `X-Unifocl-Token` header (token written to `~/.unifocl-runtime/http-token-{port}.txt` at startup, chmod 0600). Request body size is capped at 1 MB on the HTTP path.
-- **Internal transport (unifocl daemon <-> Unity Editor):** The unifocl daemon communicates internally with the Unity Editor-side bridge (`CLIDaemon`) over a separate localhost HTTP channel — this is always local-only and not exposed to agents.
-- The daemon keeps a project-scoped session warm so commands do not need to cold-start Unity every time.
-- Mode selection is runtime-based:
-    - **Host mode:** If no suitable GUI editor bridge is attached, unifocl starts Unity in batch/no-graphics mode (`headless`) and serves commands through that Unity process.
-    - **Bridge mode:** If a GUI Unity editor for the same project is already active and attachable, unifocl routes commands to that live editor bridge endpoint.
-- Project operations are executed by Unity-side services/contracts (`CLIDaemon`/`DaemonProjectService`), then reported back to the CLI/Agent as typed ExecV2 responses.
-- If an endpoint is reachable but unhealthy (for example ping works but project commands do not), unifocl restarts and re-attaches the managed daemon path.
-- Daemon state is tracked per project (deterministic port + local `.unifocl` config/session metadata).
+**Terms used in these docs and in CLI messages:**
 
-What this means in practice:
+| Term | Meaning in v4 |
+| --- | --- |
+| Daemon | The Unity Editor a session is attached to. "Requires the daemon" means "open the project first". |
+| Bridge mode | That Editor is a GUI Editor. |
+| Host mode | That Editor runs in batchmode, usually because unifocl started it. |
 
-- unifocl does not bypass Unity with privileged OS hooks.
-- It either executes through a Host-mode Unity runtime or through a Bridge-mode attached editor runtime, depending on what is available.
+The ExecV2 service in [section 5](#5-execv2-service-endpoints) is the exception: it is a unifocl process. It listens on a Unix domain socket (`~/.unifocl-runtime/daemon-{port}.sock`, chmod 0600). With `--unsafe-http` it also listens on `127.0.0.1:<port>` and requires the `X-Unifocl-Token` header. The token is in `~/.unifocl-runtime/http-token-{port}.txt`, and request bodies are capped at 1 MB.
 
 ## Persistence Safety Contract
 
@@ -742,12 +760,12 @@ These commands manage your session, project loading, and configuration. In the i
 
 | **Command** | **Alias** | **Description** |
 | --- | --- | --- |
-| `/open <path> [--allow-unsafe]` | `/o` | Open a Unity project. Starts/attaches to the daemon and loads metadata. |
-| `/close` | `/c` | Detach from the current project and stop the attached daemon. |
-| `/quit` | `/q`, `/exit` | Exit the CLI client (leaves the daemon running). |
-| `/daemon <start\|stop\|restart\|ps\|attach\|detach>` | `/d` | Manage daemon lifecycle commands. |
+| `/open <path> [--allow-unsafe]` | `/o` | Open a Unity project. Attaches to the Editor that has it open, or starts one in batchmode, and loads metadata. |
+| `/close` | `/c` | Detach from the current project. A batchmode Editor is shut down without saving; a GUI Editor stays open. |
+| `/quit` | `/q`, `/exit` | Exit the CLI client (leaves the Editor running). |
+| `/daemon <start\|stop\|restart\|ps\|attach\|detach>` | `/d` | Manage the Editors unifocl is attached to. |
 | `/new <name> [version]` |  | Bootstrap a new Unity project. |
-| `/clone <git-url>` |  | Clone a repository and set up local CLI bridge-mode config. |
+| `/clone <git-url>` |  | Clone a repository and set up its local unifocl config. |
 | `/recent [idx]` |  | List recent projects or open one by index. |
 | `/config <get/set/list/reset>` | `/cfg` | Manage CLI preferences (e.g., themes). |
 | `/status` | `/st` | Show daemon, mode, editor, project, and session status summary. |
@@ -757,7 +775,7 @@ These commands manage your session, project loading, and configuration. In the i
 | `/logs [daemon\|unity] [-f]` |  | Show daemon runtime summary or follow logs. |
 | `/examples` |  | Show common operational command flows. |
 | `/update` |  | Show installed CLI version and update guidance. |
-| `/install-hook` |  | Run bridge dependency install flow (`/init`) against current/open project. |
+| `/install-hook` |  | Run the Editor dependency install flow (`/init`) against current/open project. |
 | `/agent install <codex\|claude> [--workspace <path>] [--server-name <name>] [--config-root <path>] [--dry-run]` |  | Install/update MCP integration for Codex or Claude. |
 | `/unity detect` |  | List installed Unity editors. |
 | `/unity set <path>` |  | Set default Unity editor path. |
@@ -812,7 +830,7 @@ These commands manage your session, project loading, and configuration. In the i
 | `/console tail [--follow]` |  | Stream recent console log output. Primarily for TUI usage. (SafeRead) |
 | `/console clear` |  | Clear the Unity console log. (SafeWrite) |
 | `/build scenes set <json-array>` |  | Set the build scene list programmatically from a JSON array of paths. |
-| `/init [path]` |  | Generate bridge-mode config and install editor-side dependencies. |
+| `/init [path]` |  | Write the unifocl config, install the unifocl Editor package and add `com.unity.pipeline`. |
 | `/keybinds` | `/shortcuts` | Show modal keybinds and shortcuts. |
 | `/version` |  | Show CLI and protocol version. |
 | `/protocol` |  | Show supported JSON schema capabilities. |
@@ -820,7 +838,7 @@ These commands manage your session, project loading, and configuration. In the i
 | `/time scale <float>` |  | Set `Time.timeScale` to speed up or slow down execution (e.g., `0.1` for slow motion, `2.0` for fast-forward). (SafeWrite) |
 | `/eval '<code>' [--declarations '<decl>'] [--timeout <ms>] [--dry-run]` | `/ev` | Evaluate a C# statement body in the Unity Editor context — snippet is taken verbatim (quotes/spaces safe); a bare expression is auto-returned (PrivilegedExec). |
 | `/validate <sub>` | `/val` | Run project validation checks (`scene-list`, `missing-scripts`, `packages`, `build-settings`, `asmdef`, `asset-refs`, `addressables`, `scripts`, `all`). |
-| `/test <sub>` |  | Run Unity tests via subprocess (`list`, `run editmode`, `run playmode`, `flaky-report`). No daemon required. |
+| `/test <sub>` |  | Run Unity tests (`list`, `run editmode`, `run playmode`, `flaky-report`), in the attached Editor or as a subprocess. |
 | `/diag <sub>` |  | Run project diagnostics (`script-defines`, `compile-errors`, `assembly-graph`, `scene-deps`, `prefab-deps`, `asset-size`, `import-hotspots`, `all`). All ops are read-only and require the daemon. See [`project-diagnostics.md`](project-diagnostics.md). |
 | `/playmode <start\|stop\|pause\|resume\|step>` |  | Control Unity Editor Play Mode. |
 | `/playmode start` |  | Enter Play Mode. (PrivilegedExec) |
@@ -840,8 +858,8 @@ These commands manage your session, project loading, and configuration. In the i
     - `HIERARCHY_FIND` fuzzy-searches node names/paths.
     - `HIERARCHY_CMD` supports `mk`, `rm`, `rename`, `mv`, `toggle` with guardrails.
     - *Host-mode fallback safety constraints:* All mutations are constrained within `Assets`; move/rename path-escape is rejected; moving a directory into itself/descendants is rejected; `mk` validates names and supports typed placeholders (`Empty`, `EmptyChild`, `EmptyParent`, `Text/TMP`, `Sprite`, default prefab).
-- Durable project mutations are supported (`submit -> status -> result`) so mutation outcomes remain queryable even if Unity refresh/compile/domain reload interrupts an in-flight HTTP response.
-- Durable mutations use native daemon HTTP endpoints by default and no longer require the external Unity-MCP package/runtime dependencies.
+- Durable project mutations are supported (`submit -> status -> result`) so mutation outcomes remain queryable even if Unity refresh/compile/domain reload interrupts an in-flight response.
+- All Editor requests, durable mutations included, go through the official Unity CLI. The Editor has no HTTP endpoints of its own.
 - Built-in MCP server mode is available for automation tooling: start with `unifocl --mcp-server` (stdio transport, .NET MCP SDK).
 - MCP command lookup tools are exposed by the built-in server so agents can discover usage without reading full docs:
     - `ListCommands(scope, query, limit)`
@@ -854,22 +872,21 @@ These commands manage your session, project loading, and configuration. In the i
 - MCP server architecture + agent JSON configuration guide:
     - [`mcp-server-architecture.md`](mcp-server-architecture.md)
     - Quick multi-client setup helper: `scripts/setup-mcp-agents.sh`
-- **Durable HTTP fallback endpoints:** `POST /project/mutation/submit`, `GET /project/mutation/status?requestId=<id>`, `GET /project/mutation/result?requestId=<id>`, `POST /project/mutation/cancel?requestId=<id>`
 
 ## 2. Daemon Management
 
-The daemon acts as the persistent backend coordinator for both human operators and agentic workflows. Manage it using the `/daemon` (or `/d`) command suite.
+In v4 the "daemon" is the Unity Editor a session is attached to. unifocl finds, starts and stops it through the official Unity CLI. The port shown for it is an id derived from the project path; nothing listens on it.
 
 | **Subcommand** | **Description** |
 | --- | --- |
-| `start` | Start a daemon. Accepts flags: `--port`, `--unity <path>`, `--project <path>`, `--headless` (Host mode), `--allow-unsafe`, `--unsafe-http` (enable HTTP listener in addition to UDS). |
-| `stop` | Stop the daemon instance controlled by this CLI. |
-| `restart` | Restart the currently attached daemon. |
-| `ps` | List running daemon instances, ports, uptimes, and associated projects. |
-| `attach <port>` | Attach the CLI to an existing daemon at the specified port. |
-| `detach` | Detach the CLI but keep the daemon alive in the background. |
+| `start` | Attach to the project's Editor, or start one in batchmode. Accepts `--project <path>` and `--allow-unsafe` (ignore compile errors). |
+| `stop` | Detach, and shut the Editor down if it runs in batchmode. A GUI Editor stays open. |
+| `restart` | Stop, then start again. |
+| `ps` | List known batchmode Editors with their port ids, uptimes and projects. |
+| `attach <port>` | Attach the CLI to a listed Editor by its port id. |
+| `detach` | Detach the CLI and leave the Editor running. |
 
-**Concurrent Autonomous Agents Notes:** For concurrent autonomous agents, provision isolated git worktrees and run daemon boot per worktree with dynamic port mapping. See [`agentic-workflow.md`](agentic-workflow.md) for full details.
+**Concurrent Autonomous Agents Notes:** For concurrent autonomous agents, provision isolated git worktrees. Each worktree's project gets its own Editor. See [`agentic-workflow.md`](agentic-workflow.md) for full details.
 
 ## 3. Context & Mode Switching
 
@@ -883,7 +900,7 @@ Switch the active operational context for your session or agent execution.
 
 ## 4. Contextual Operations (Non-Slash Commands)
 
-Interact directly with the active environment. Mutating operations are safely routed through Bridge mode when available, or Host mode fallback when applicable, ensuring deterministic behavior for both humans and AI.
+Interact directly with the active environment. Mutating operations run in the attached Editor, GUI ("Bridge mode") or batchmode ("Host mode").
 
 | **Command** | **Alias** | **Description** |
 | --- | --- | --- |
@@ -1127,7 +1144,7 @@ The `timeline` category provides semantic Timeline authoring for `TimelineAsset`
 The `asset.describe` command lets agents "see" Unity assets without burning tokens on multimodal vision. It exports a thumbnail from the Unity Editor and runs a local BLIP or CLIP model to produce a compact text description.
 
 **Architecture:** Two-phase composite command —
-1. Unity daemon exports a preview PNG via `AssetPreview` API
+1. The Unity Editor exports a preview PNG via `AssetPreview` API
 2. CLI runs a Python captioning script locally via `uv run --script`
 3. Thumbnail is deleted after captioning; only the text description is returned
 
@@ -1956,7 +1973,7 @@ return $"{{\"ok\":true,\"path\":\"{path}\",\"bytes\":{data.Length}}}";
 - **`AssetDatabase.CreateAsset` during dry-run** — cannot be blocked by the AssetModificationProcessor hook. Use `Undo.RegisterCreatedObjectUndo` immediately after so Layer 1 reverts the created object.
 - **Indirect I/O** — the UNIFOCL001 analyzer only inspects the annotated method body directly. Writes inside helper methods called from the annotated method are not flagged.
 - **`System.IO` raw writes** — not reverted automatically. Guard them with `DaemonDryRunContext.IsActive` and annotate the result string accordingly.
-- **Main thread only** — Unity editor APIs require the main thread. The unifocl dispatcher already ensures methods are called from the HTTP request handler on the main Unity thread; do not dispatch to background threads inside your tool.
+- **Main thread only** — Unity editor APIs require the main thread. The unifocl dispatcher already ensures methods are called on the main Unity thread; do not dispatch to background threads inside your tool.
 - **No async methods** — `[UnifoclCommand]` methods must be synchronous `static` methods. Async is not supported by the dispatcher.
 
 ---
@@ -2194,7 +2211,7 @@ The built-in MCP server is designed to reduce prompt/token overhead for automati
 - Transport: stdio
 - Server process: `unifocl --mcp-server`
 - SDK: .NET MCP C# SDK (`ModelContextProtocol` + `Microsoft.Extensions.Hosting`)
-- Mutation business logic: remains in unifocl daemon HTTP endpoints (not moved into MCP tools)
+- Mutation logic: runs in the Unity Editor as `unifocl.bridge` Pipeline commands, which unifocl calls through the official Unity CLI
 
 ## Runtime Architecture
 
@@ -2204,8 +2221,8 @@ flowchart LR
     B --> C["Command Lookup Tools"]
     C --> D["CliCommandCatalog (root/project/inspector)"]
     A -->|exec /open /dump /...| E["unifocl CLI / agentic mode"]
-    E --> F["unifocl Daemon HTTP"]
-    F --> G["Unity Editor Bridge"]
+    E --> F["Unity CLI (unity mcp)"]
+    F --> G["Unity Editor (com.unity.pipeline + unifocl commands)"]
 ```
 
 Architecture boundary:
@@ -2213,7 +2230,7 @@ Architecture boundary:
 1. MCP server scope:
    - command discovery and lookup (`ListCommands`, `LookupCommand`)
    - low-token context hydration for agents
-2. Daemon scope:
+2. Editor scope, reached through the Unity CLI:
    - project/hierarchy/inspector/build mutation execution
    - durable mutation lifecycle (`submit -> status -> result`)
 
@@ -2373,6 +2390,88 @@ If tools do not appear, re-check:
 1. `command` path is valid
 2. `args` includes `--mcp-server`
 3. client actually supports stdio MCP servers
+
+---
+
+# Migrating to v4
+
+In v4, unifocl reaches the Unity Editor only through Unity's official CLI (`unity`) and the `com.unity.pipeline` package. The HTTP listener that earlier versions ran inside the Editor is gone.
+
+Commands, JSON envelopes, ExecV2 operations and `[UnifoclCommand]` tools keep their names and shapes. Most projects only need the new prerequisites and one `/init`.
+
+## Requirements
+
+| | v3 | v4 |
+| --- | --- | --- |
+| Unity | 2020.1 or later | **6000.0 or later** for anything that needs an Editor |
+| Unity CLI | not used | **required** (`unity`) |
+| `com.unity.pipeline` | not used | **required**; `/init` adds it |
+
+If your project is on an older Unity version, stay on unifocl v3.
+
+## Upgrade steps
+
+1. Install the Unity CLI and check that `unity --version` works. unifocl looks for it in `UNIFOCL_UNITY_CLI`, then on `PATH`, then in `~/.unity/bin`.
+2. Update unifocl to v4.
+3. Close any Editor that has the project open. An Editor that is already running may not pick up the new packages until it restarts.
+4. Run `/init` in the project. It updates the embedded unifocl package and adds `com.unity.pipeline` with `unity pipeline install`.
+5. Commit the change to `Packages/manifest.json` and `Packages/packages-lock.json`.
+6. Run `/open <project>`, then `/status`.
+
+## What changed
+
+### Opening and closing
+
+- **An Editor that already has the project open is used as it is**, GUI or batchmode.
+- **Otherwise `/open` starts a batchmode Editor** with `unity open --batchmode --until-ready`. Its log is `Library/unifocl/editor.log`.
+- **`/close` shuts down batchmode Editors only.** A GUI Editor stays open and the session detaches.
+- **Closing a batchmode Editor does not save.** Scenes whose unsaved changes were dropped are listed as a warning.
+- **Idle batchmode Editors quit** after 600 seconds without a unifocl command. Set `UNIFOCL_EDITOR_IDLE_TIMEOUT_SECONDS` to change this.
+- **`--allow-unsafe` no longer passes `-noUpm`**, because Pipeline is itself a UPM package. An Editor with compile errors can now fail to start even with `--allow-unsafe`; run `/validate scripts` first to find them.
+
+### Ports
+
+Nothing listens on the port unifocl shows for a project. It is now an id derived from the project path, so `--attach-port` and `/daemon ps` still work, but an HTTP request to that port gets no answer. `.unifocl/bridge.json` no longer records it.
+
+### Removed
+
+| Removed | Use instead |
+| --- | --- |
+| HTTP requests to the Editor (`/hierarchy/*`, `/project/*`, `/runtime/*`, …) | `unifocl exec`, the unifocl MCP server, or `unity command unifocl.bridge …` |
+| Host mode launch through `-executeMethod` | `/open` |
+
+unifocl's own ExecV2 service (`/agent/*`, over a Unix domain socket) is a separate process and is unchanged.
+
+### New
+
+- **`/preview <group> <command> [argsJson]`** runs any Pipeline command in a sandbox, reports what it changed, then undoes it. See the [Command Reference](command-reference.md#previewing-any-unity-pipeline-command-preview).
+- **unifocl's operations are also Pipeline commands**, so `unity command` and `unity mcp` can call them directly. The groups are `unifocl`, `unifocl.bridge`, `unifocl.sandbox` and `unifocl.tool.<prefix>`.
+
+## Unity's Terms of Service
+
+Unity's [Terms of Service](https://unity.com/legal/terms-of-service), as updated on November 16, 2026, restrict how AI agents and other automated callers may use Unity:
+
+- **Section 17.2(ff)** allows automated access only as "Authorized Agentic Access".
+- **Section 26** defines that term and names the Unity command line interface as an approved interface. It says that "agents and other automated callers that you operate are authorized for access through the Unity command line interface".
+- **Section 17.2(gg)** separately restricts plugins and third-party integrations that Unity has not authorized in writing.
+
+v4 was built around Section 26: unifocl starts, finds, drives and closes the Editor through the Unity CLI.
+
+Some features still start other Unity programs directly:
+
+- **Subprocess test runs** (`/test`, always for PlayMode, and for EditMode when no Editor is attached) start the Unity Editor executable themselves.
+- **Installing a missing build module** runs Unity Hub.
+
+unifocl is not affiliated with or endorsed by Unity, and Unity has not reviewed or authorized it. This section is a summary, not legal advice. Read the terms and decide whether your use complies.
+
+## Troubleshooting
+
+| Symptom | What to do |
+| --- | --- |
+| "The official Unity CLI was not found" | Install it, put `unity` on `PATH`, or set `UNIFOCL_UNITY_CLI` to its full path. |
+| The Editor runs but "does not answer unifocl.bridge commands" | Check that the project is on Unity 6000.0 or later, run `/init`, then restart the Editor. |
+| `/open` reports compile errors | Fix them, checking with `/validate scripts`. The full log is `Library/unifocl/editor.log`. |
+| A batchmode Editor quit by itself | It reached the idle timeout. Run `/open` again or raise `UNIFOCL_EDITOR_IDLE_TIMEOUT_SECONDS`. |
 
 ---
 
@@ -2652,8 +2751,8 @@ unifocl extends its typed, risk-classified execution model to running Unity play
 CLI / MCP Agent
      |  ExecV2 (runtime.*)
      v
-unifocl daemon (HTTP on 127.0.0.1)
-     |  /runtime/* endpoints
+Unity CLI
+     |  unifocl.bridge runtime_* commands
      v
 DaemonRuntimeBridge (Editor-side)
      |  EditorConnection  (chunked JSON envelopes)
@@ -3186,12 +3285,12 @@ Both operations are available via the structured `POST /agent/exec` endpoint.
 
 ## Execution Model
 
-There are two execution paths. unifocl picks one automatically by probing the project's daemon port:
+There are two execution paths. unifocl picks one automatically by checking whether an Editor with unifocl's commands has the project open:
 
 | Situation | Path |
 | --- | --- |
 | A project is open (`/open`, either mode) | **In-editor** — EditMode only |
-| No daemon answering | **Subprocess** — EditMode and PlayMode |
+| No Editor attached | **Subprocess** — EditMode and PlayMode |
 
 Both write the same NUnit v3 XML to the same location, so the output contract is identical either way.
 
@@ -3203,7 +3302,7 @@ EditMode tests run inside the editor that already holds the project, via the Tes
 - The editor runs the tests and writes NUnit XML with `TestRunnerApi.SaveResultToFile`.
 - Completion is signalled by a marker at `Temp/unifocl/test-results/<requestId>.json`, which the CLI polls.
 
-Results travel through disk rather than the response body because a test run can trigger a domain reload, which tears down the daemon socket and every in-memory continuation with it — the same handoff `/compile` uses.
+Results travel through disk rather than the response body because a test run can trigger a domain reload, which interrupts the in-flight command and drops every in-memory continuation — the same handoff `/compile` uses.
 
 `test list` also benefits: names and assemblies come from the test tree, so they are exact, where the subprocess path had to scrape them from stdout.
 
@@ -3213,7 +3312,7 @@ Results travel through disk rather than the response body because a test run can
 
 ### Subprocess
 
-unifocl resolves the Unity editor for the project via `UnityEditorPathService` (same path used by `/open` and `build.run`), then launches Unity with:
+unifocl resolves the Unity editor for the project via `UnityEditorPathService` and starts the Unity executable directly, not through the Unity CLI (see [Migrating to v4](migrating-to-v4.md#unitys-terms-of-service)):
 
 ```
 Unity -projectPath <path> -runTests -testPlatform <EditMode|PlayMode> -testResults <artifacts/test-results.xml> -batchmode -nographics
@@ -3257,7 +3356,7 @@ Multiple Unity instances cannot open the same project.
 
 Both `/open` modes hold that lock:
 
-- **Host mode** launches `Unity -projectPath <path> -batchmode -nographics -executeMethod ...`
+- **Host mode** starts a batchmode Editor with `unity open --batchmode`
 - **Bridge mode** attaches to your GUI editor
 
 **This does not affect EditMode runs**, which execute inside the attached editor and never launch a second Unity. It applies to the subprocess path only:
@@ -3270,8 +3369,8 @@ In those cases unifocl probes the lock before launching and fails immediately wi
 **To run a subprocess-path test suite, pick one:**
 
 - Quit the Unity editor holding the project, then run the tests
-- In **host mode**, `/close` releases the lock — the headless daemon exits with it
-- In **bridge mode**, `/close` does **not** release the lock: it detaches the session and restarts the bridge listener, leaving your GUI editor running. Quit the editor itself
+- In **host mode**, `/close` releases the lock — the batchmode Editor exits with it
+- In **bridge mode**, `/close` does **not** release the lock: it detaches the session and leaves your GUI editor running. Quit the editor itself
 - Point the run at a separate clone or git worktree (`unifocl exec "test run playmode" --project <other-path>`)
 
 ---

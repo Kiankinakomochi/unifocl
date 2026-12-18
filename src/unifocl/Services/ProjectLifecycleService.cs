@@ -841,7 +841,7 @@ internal sealed partial class ProjectLifecycleService
 
         if (allowUnsafe)
         {
-            log("[yellow]open[/]: --allow-unsafe enabled (using -noUpm and -ignoreCompileErrors for faster Host mode boot)");
+            log("[yellow]open[/]: --allow-unsafe enabled (using -ignoreCompileErrors)");
         }
 
         var started = await EnsureProjectDaemonWithCompileRecoveryAsync(

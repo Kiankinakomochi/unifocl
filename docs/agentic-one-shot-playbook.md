@@ -37,12 +37,12 @@ This note captures the current, post-fix behavior for `unifocl` one-shot agentic
 ## Concrete Transport Use Cases
 
 1. Native unifocl mutation workflow (recommended default):
-   - Path: `Agent -> unifocl CLI -> daemon HTTP -> Unity`
+   - Path: `Agent -> unifocl CLI -> Unity CLI -> Unity Editor`
    - Use durable lifecycle: `submit -> get_status -> get_result`.
 2. Built-in MCP server workflow (for automation context/lookup):
    - Start `unifocl --mcp-server` (stdio transport).
    - Use MCP tools to query command signatures/descriptions without parsing README/help in prompts.
-   - Keep actual Unity mutations routed through the daemon durable HTTP mutation contract.
+   - Keep actual Unity mutations routed through the durable mutation lifecycle.
 
 ## Best Practices For Future Agents
 
@@ -62,7 +62,7 @@ This note captures the current, post-fix behavior for `unifocl` one-shot agentic
    - same `--session-seed`
    - same daemon attach target/port
    - same project path
-2. Use the built-in MCP server for lookup/context and native daemon HTTP for mutation execution.
+2. Use the built-in MCP server for lookup/context and `exec` for mutation execution.
 3. For mutations, always use durable request lifecycle:
    - `submit -> get_status -> get_result`
    - this remains queryable through Unity compile/reload interruptions
@@ -72,7 +72,7 @@ This note captures the current, post-fix behavior for `unifocl` one-shot agentic
    - run verification dumps per batch instead of per single command
 5. For multi-agent reliability:
    - one mutating agent per worktree
-   - one daemon port per worktree
+   - one Editor per worktree
    - never share mutable worktree state across parallel agents
 
 ## Session-Seed Stability Rules

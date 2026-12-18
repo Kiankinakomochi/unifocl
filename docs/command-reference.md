@@ -10,12 +10,12 @@ These commands manage your session, project loading, and configuration. In the i
 
 | **Command** | **Alias** | **Description** |
 | --- | --- | --- |
-| `/open <path> [--allow-unsafe]` | `/o` | Open a Unity project. Starts/attaches to the daemon and loads metadata. |
-| `/close` | `/c` | Detach from the current project and stop the attached daemon. |
-| `/quit` | `/q`, `/exit` | Exit the CLI client (leaves the daemon running). |
-| `/daemon <start\|stop\|restart\|ps\|attach\|detach>` | `/d` | Manage daemon lifecycle commands. |
+| `/open <path> [--allow-unsafe]` | `/o` | Open a Unity project. Attaches to the Editor that has it open, or starts one in batchmode, and loads metadata. |
+| `/close` | `/c` | Detach from the current project. A batchmode Editor is shut down without saving; a GUI Editor stays open. |
+| `/quit` | `/q`, `/exit` | Exit the CLI client (leaves the Editor running). |
+| `/daemon <start\|stop\|restart\|ps\|attach\|detach>` | `/d` | Manage the Editors unifocl is attached to. |
 | `/new <name> [version]` |  | Bootstrap a new Unity project. |
-| `/clone <git-url>` |  | Clone a repository and set up local CLI bridge-mode config. |
+| `/clone <git-url>` |  | Clone a repository and set up its local unifocl config. |
 | `/recent [idx]` |  | List recent projects or open one by index. |
 | `/config <get/set/list/reset>` | `/cfg` | Manage CLI preferences (e.g., themes). |
 | `/status` | `/st` | Show daemon, mode, editor, project, and session status summary. |
@@ -25,7 +25,7 @@ These commands manage your session, project loading, and configuration. In the i
 | `/logs [daemon\|unity] [-f]` |  | Show daemon runtime summary or follow logs. |
 | `/examples` |  | Show common operational command flows. |
 | `/update` |  | Show installed CLI version and update guidance. |
-| `/install-hook` |  | Run bridge dependency install flow (`/init`) against current/open project. |
+| `/install-hook` |  | Run the Editor dependency install flow (`/init`) against current/open project. |
 | `/agent install <codex\|claude> [--workspace <path>] [--server-name <name>] [--config-root <path>] [--dry-run]` |  | Install/update MCP integration for Codex or Claude. |
 | `/unity detect` |  | List installed Unity editors. |
 | `/unity set <path>` |  | Set default Unity editor path. |
@@ -80,7 +80,7 @@ These commands manage your session, project loading, and configuration. In the i
 | `/console tail [--follow]` |  | Stream recent console log output. Primarily for TUI usage. (SafeRead) |
 | `/console clear` |  | Clear the Unity console log. (SafeWrite) |
 | `/build scenes set <json-array>` |  | Set the build scene list programmatically from a JSON array of paths. |
-| `/init [path]` |  | Generate bridge-mode config and install editor-side dependencies. |
+| `/init [path]` |  | Write the unifocl config, install the unifocl Editor package and add `com.unity.pipeline`. |
 | `/keybinds` | `/shortcuts` | Show modal keybinds and shortcuts. |
 | `/version` |  | Show CLI and protocol version. |
 | `/protocol` |  | Show supported JSON schema capabilities. |
@@ -88,7 +88,7 @@ These commands manage your session, project loading, and configuration. In the i
 | `/time scale <float>` |  | Set `Time.timeScale` to speed up or slow down execution (e.g., `0.1` for slow motion, `2.0` for fast-forward). (SafeWrite) |
 | `/eval '<code>' [--declarations '<decl>'] [--timeout <ms>] [--dry-run]` | `/ev` | Evaluate a C# statement body in the Unity Editor context — snippet is taken verbatim (quotes/spaces safe); a bare expression is auto-returned (PrivilegedExec). |
 | `/validate <sub>` | `/val` | Run project validation checks (`scene-list`, `missing-scripts`, `packages`, `build-settings`, `asmdef`, `asset-refs`, `addressables`, `scripts`, `all`). |
-| `/test <sub>` |  | Run Unity tests via subprocess (`list`, `run editmode`, `run playmode`, `flaky-report`). No daemon required. |
+| `/test <sub>` |  | Run Unity tests (`list`, `run editmode`, `run playmode`, `flaky-report`), in the attached Editor or as a subprocess. |
 | `/diag <sub>` |  | Run project diagnostics (`script-defines`, `compile-errors`, `assembly-graph`, `scene-deps`, `prefab-deps`, `asset-size`, `import-hotspots`, `all`). All ops are read-only and require the daemon. See [`project-diagnostics.md`](project-diagnostics.md). |
 | `/playmode <start\|stop\|pause\|resume\|step>` |  | Control Unity Editor Play Mode. |
 | `/playmode start` |  | Enter Play Mode. (PrivilegedExec) |
@@ -108,8 +108,8 @@ These commands manage your session, project loading, and configuration. In the i
     - `HIERARCHY_FIND` fuzzy-searches node names/paths.
     - `HIERARCHY_CMD` supports `mk`, `rm`, `rename`, `mv`, `toggle` with guardrails.
     - *Host-mode fallback safety constraints:* All mutations are constrained within `Assets`; move/rename path-escape is rejected; moving a directory into itself/descendants is rejected; `mk` validates names and supports typed placeholders (`Empty`, `EmptyChild`, `EmptyParent`, `Text/TMP`, `Sprite`, default prefab).
-- Durable project mutations are supported (`submit -> status -> result`) so mutation outcomes remain queryable even if Unity refresh/compile/domain reload interrupts an in-flight HTTP response.
-- Durable mutations use native daemon HTTP endpoints by default and no longer require the external Unity-MCP package/runtime dependencies.
+- Durable project mutations are supported (`submit -> status -> result`) so mutation outcomes remain queryable even if Unity refresh/compile/domain reload interrupts an in-flight response.
+- All Editor requests, durable mutations included, go through the official Unity CLI. The Editor has no HTTP endpoints of its own.
 - Built-in MCP server mode is available for automation tooling: start with `unifocl --mcp-server` (stdio transport, .NET MCP SDK).
 - MCP command lookup tools are exposed by the built-in server so agents can discover usage without reading full docs:
     - `ListCommands(scope, query, limit)`
@@ -122,22 +122,21 @@ These commands manage your session, project loading, and configuration. In the i
 - MCP server architecture + agent JSON configuration guide:
     - [`mcp-server-architecture.md`](mcp-server-architecture.md)
     - Quick multi-client setup helper: `scripts/setup-mcp-agents.sh`
-- **Durable HTTP fallback endpoints:** `POST /project/mutation/submit`, `GET /project/mutation/status?requestId=<id>`, `GET /project/mutation/result?requestId=<id>`, `POST /project/mutation/cancel?requestId=<id>`
 
 ## 2. Daemon Management
 
-The daemon acts as the persistent backend coordinator for both human operators and agentic workflows. Manage it using the `/daemon` (or `/d`) command suite.
+In v4 the "daemon" is the Unity Editor a session is attached to. unifocl finds, starts and stops it through the official Unity CLI. The port shown for it is an id derived from the project path; nothing listens on it.
 
 | **Subcommand** | **Description** |
 | --- | --- |
-| `start` | Start a daemon. Accepts flags: `--port`, `--unity <path>`, `--project <path>`, `--headless` (Host mode), `--allow-unsafe`, `--unsafe-http` (enable HTTP listener in addition to UDS). |
-| `stop` | Stop the daemon instance controlled by this CLI. |
-| `restart` | Restart the currently attached daemon. |
-| `ps` | List running daemon instances, ports, uptimes, and associated projects. |
-| `attach <port>` | Attach the CLI to an existing daemon at the specified port. |
-| `detach` | Detach the CLI but keep the daemon alive in the background. |
+| `start` | Attach to the project's Editor, or start one in batchmode. Accepts `--project <path>` and `--allow-unsafe` (ignore compile errors). |
+| `stop` | Detach, and shut the Editor down if it runs in batchmode. A GUI Editor stays open. |
+| `restart` | Stop, then start again. |
+| `ps` | List known batchmode Editors with their port ids, uptimes and projects. |
+| `attach <port>` | Attach the CLI to a listed Editor by its port id. |
+| `detach` | Detach the CLI and leave the Editor running. |
 
-**Concurrent Autonomous Agents Notes:** For concurrent autonomous agents, provision isolated git worktrees and run daemon boot per worktree with dynamic port mapping. See [`agentic-workflow.md`](agentic-workflow.md) for full details.
+**Concurrent Autonomous Agents Notes:** For concurrent autonomous agents, provision isolated git worktrees. Each worktree's project gets its own Editor. See [`agentic-workflow.md`](agentic-workflow.md) for full details.
 
 ## 3. Context & Mode Switching
 
@@ -151,7 +150,7 @@ Switch the active operational context for your session or agent execution.
 
 ## 4. Contextual Operations (Non-Slash Commands)
 
-Interact directly with the active environment. Mutating operations are safely routed through Bridge mode when available, or Host mode fallback when applicable, ensuring deterministic behavior for both humans and AI.
+Interact directly with the active environment. Mutating operations run in the attached Editor, GUI ("Bridge mode") or batchmode ("Host mode").
 
 | **Command** | **Alias** | **Description** |
 | --- | --- | --- |
@@ -395,7 +394,7 @@ The `timeline` category provides semantic Timeline authoring for `TimelineAsset`
 The `asset.describe` command lets agents "see" Unity assets without burning tokens on multimodal vision. It exports a thumbnail from the Unity Editor and runs a local BLIP or CLIP model to produce a compact text description.
 
 **Architecture:** Two-phase composite command —
-1. Unity daemon exports a preview PNG via `AssetPreview` API
+1. The Unity Editor exports a preview PNG via `AssetPreview` API
 2. CLI runs a Python captioning script locally via `uv run --script`
 3. Thumbnail is deleted after captioning; only the text description is returned
 

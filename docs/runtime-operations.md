@@ -8,8 +8,8 @@ unifocl extends its typed, risk-classified execution model to running Unity play
 CLI / MCP Agent
      |  ExecV2 (runtime.*)
      v
-unifocl daemon (HTTP on 127.0.0.1)
-     |  /runtime/* endpoints
+Unity CLI
+     |  unifocl.bridge runtime_* commands
      v
 DaemonRuntimeBridge (Editor-side)
      |  EditorConnection  (chunked JSON envelopes)

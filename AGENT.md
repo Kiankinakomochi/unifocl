@@ -261,7 +261,7 @@ At task start:
 
 ```
 Agent exec "/open <project>" --session-seed MY-SEED
-  ↓  daemon starts (Host mode), registers on computed port
+  ↓  daemon starts (batchmode Editor, through the Unity CLI)
   ↓  session snapshot saved with attached port + project path
 
 Agent exec "/dump hierarchy" --session-seed MY-SEED
@@ -307,7 +307,7 @@ If an agent loses its daemon (timeout, crash, stale session), the recovery seque
 
 If the daemon process is truly dead but leftover processes linger:
 ```bash
-pkill -f "Unity.*<project-name>"  # kill orphaned Unity editor
+unity close <project-path> --force  # close the Editor that has the project open (discards unsaved changes)
 pkill -f "Unity.Licensing.Client"  # kill orphaned licensing clients
 ```
 
