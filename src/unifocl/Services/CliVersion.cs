@@ -4,7 +4,7 @@ internal static class CliVersion
     public const int Minor = 19;
     public const int Patch = 1;
     public const string DevCycle = "";
-    public const string Protocol = "v21";
+    public const string Protocol = "v22";
 
     public static string SemVer => string.IsNullOrWhiteSpace(DevCycle)
         ? $"{Major}.{Minor}.{Patch}"

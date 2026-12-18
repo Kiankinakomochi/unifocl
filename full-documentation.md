@@ -53,6 +53,16 @@ winget install unifocl
 iwr -useb https://raw.githubusercontent.com/Kiankinakomochi/unifocl/main/scripts/install.ps1 | iex
 ```
 
+### Linux (x86_64)
+
+**Shell Installer:**
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Kiankinakomochi/unifocl/main/scripts/install.sh | sh
+```
+
+Installs to `~/.local/bin` without `sudo`; add that directory to your `PATH` if it is not there yet. The binary needs glibc and ICU (`icu` / `libicu`, present on most desktop distributions). Releases up to 3.19.1 have no Linux build, and there is no Linux arm64 build. `unifocl update` replaces the installed binary with the latest release.
+
 ### Manual Download
 
 Download pre-built archives from the [latest GitHub release](https://github.com/Kiankinakomochi/unifocl/releases/latest) and place the binary anywhere in your `PATH`.
@@ -803,7 +813,7 @@ These commands manage your session, project loading, and configuration. In the i
 | `/asset rename <path> <new-name>` |  | Rename an asset at the given path. (DestructiveWrite) |
 | `/asset remove <path>` |  | Delete an asset at the given path. (DestructiveWrite) |
 | `/asset create <type> <path>` |  | Create a new asset of the given type at path. |
-| `/asset create-script <name> <path>` |  | Create a new C# script at path. |
+| `/asset create-script <name> <path> [--dry-run]` |  | Create `<name>.cs` from the project script template. `<path>` is a folder under `Assets` or the full target path ending in `<name>.cs`; missing folders are created. Quote paths with spaces. Fails if `<name>` is not a valid C# class name or the file exists. (SafeWrite) |
 | `/asset describe <path> [--engine blip\|clip]` |  | Describe asset visually using a local BLIP/CLIP model. (SafeRead) See [§7](#7-asset-describe-local-vision). |
 | `/asset get <path> [<field>]` |  | Dump all visible serialized fields (name, type, value) on a ScriptableObject or asset importer. Omit `<field>` for all fields; supply `<field>` to read a single one. (SafeRead) |
 | `/asset set <path> <field> <value>` |  | Write a serialized field on a ScriptableObject or asset importer. Supported types: `bool`, `int`, `float`, `string`, `Vector2/3/4`, `Color`, `Enum`. Saves via `AssetDatabase.SaveAssets()` (`.asset`) or `ImportAsset(...ForceUpdate)` (importers). (SafeWrite) |
@@ -811,7 +821,7 @@ These commands manage your session, project loading, and configuration. In the i
 | `/console dump [--type <type>] [--limit <n>]` |  | Dump Unity log entries as structured JSON. Filter by `type` (`error`, `warning`, `log`). Default limit 100. (SafeRead) |
 | `/console tail [--follow]` |  | Stream recent console log output. Primarily for TUI usage. (SafeRead) |
 | `/console clear` |  | Clear the Unity console log. (SafeWrite) |
-| `/build scenes set <json-array>` |  | Set the build scene list programmatically from a JSON array of paths. |
+| `/build scenes set <json-array> [--dry-run]` |  | Replace the build scene list with a JSON array of `.unity` paths under `Assets`, in order and all enabled, e.g. `/build scenes set ["Assets/Main.unity","Assets/My Scenes/Level 1.unity"]`. Fails without changes if the JSON is invalid or a scene is missing. (SafeWrite) |
 | `/init [path]` |  | Generate bridge-mode config and install editor-side dependencies. |
 | `/keybinds` | `/shortcuts` | Show modal keybinds and shortcuts. |
 | `/version` |  | Show CLI and protocol version. |
@@ -976,7 +986,7 @@ Interact directly with the active environment. Mutating operations are safely ro
 | `asset rename <path> <new-name>` |  | Rename an asset at the given path. (DestructiveWrite) |
 | `asset remove <path>` |  | Delete an asset at the given path. (DestructiveWrite) |
 | `asset create <type> <path>` |  | Create a new asset of the given type at path. |
-| `asset create-script <name> <path>` |  | Create a new C# script at path. |
+| `asset create-script <name> <path> [--dry-run]` |  | Create `<name>.cs` from the project script template. `<path>` is a folder under `Assets` or the full target path ending in `<name>.cs`; missing folders are created. Quote paths with spaces. Fails if `<name>` is not a valid C# class name or the file exists. (SafeWrite) |
 | `asset describe <path> [--engine blip\|clip]` |  | Describe asset visually using a local BLIP/CLIP model. (SafeRead) |
 | `time scale <float>` |  | Set `Time.timeScale` (e.g., `0.1` for slow motion). (SafeWrite) |
 | `compile request` |  | Trigger a Unity script recompilation (Bridge mode only). |

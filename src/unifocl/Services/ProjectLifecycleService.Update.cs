@@ -23,8 +23,20 @@ internal sealed partial class ProjectLifecycleService
 
     private static bool TryResolveCurrentPlatformUpdateSpec(out PlatformUpdateSpec spec, out string error)
     {
-        var architecture = RuntimeInformation.ProcessArchitecture;
-        if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX) && architecture == Architecture.Arm64)
+        var platform = RuntimeInformation.IsOSPlatform(OSPlatform.OSX) ? OSPlatform.OSX
+            : RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? OSPlatform.Windows
+            : RuntimeInformation.IsOSPlatform(OSPlatform.Linux) ? OSPlatform.Linux
+            : OSPlatform.Create(RuntimeInformation.OSDescription);
+        return TryResolvePlatformUpdateSpec(platform, RuntimeInformation.ProcessArchitecture, out spec, out error);
+    }
+
+    internal static bool TryResolvePlatformUpdateSpec(
+        OSPlatform platform,
+        Architecture architecture,
+        out PlatformUpdateSpec spec,
+        out string error)
+    {
+        if (platform == OSPlatform.OSX && architecture == Architecture.Arm64)
         {
             spec = new PlatformUpdateSpec(
                 "macOS arm64",
@@ -35,7 +47,7 @@ internal sealed partial class ProjectLifecycleService
             return true;
         }
 
-        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows) && architecture == Architecture.X64)
+        if (platform == OSPlatform.Windows && architecture == Architecture.X64)
         {
             spec = new PlatformUpdateSpec(
                 "Windows x64",
@@ -46,9 +58,33 @@ internal sealed partial class ProjectLifecycleService
             return true;
         }
 
+        if (platform == OSPlatform.Linux && architecture == Architecture.X64)
+        {
+            spec = new PlatformUpdateSpec(
+                "Linux x64",
+                "-linux-x64.tar.gz",
+                "unifocl",
+                ReleaseArchiveType.TarGz);
+            error = string.Empty;
+            return true;
+        }
+
         spec = new PlatformUpdateSpec(string.Empty, string.Empty, string.Empty, ReleaseArchiveType.Zip);
-        error = $"unsupported update target: os={RuntimeInformation.OSDescription}, arch={architecture}";
+        error = $"unsupported update target: os={platform}, arch={architecture} "
+                + "(prebuilt binaries: macOS arm64, Windows x64, Linux x64)";
         return false;
+    }
+
+    internal static ReleaseAsset? SelectReleaseAsset(ReleaseInfo release, PlatformUpdateSpec spec)
+    {
+        return release.Assets.FirstOrDefault(candidate =>
+            candidate.Name.EndsWith(spec.AssetSuffix, StringComparison.OrdinalIgnoreCase));
+    }
+
+    internal static string DescribeMissingAsset(ReleaseInfo release, PlatformUpdateSpec spec)
+    {
+        return $"release {release.TagName} has no {spec.Label} build (expected an asset ending in {spec.AssetSuffix}); "
+               + "the installed version was not changed";
     }
 
     private static async Task<ReleaseFetchResult> TryFetchLatestGitHubReleaseAsync()

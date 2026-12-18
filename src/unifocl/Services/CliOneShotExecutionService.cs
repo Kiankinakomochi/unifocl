@@ -1243,11 +1243,11 @@ internal static class CliOneShotExecutionService
             CliLogService.AppendLog(streamLog, $"[green]eval[/]: {Markup.Escape(kind)}");
             if (!string.IsNullOrWhiteSpace(response.Content))
             {
-                CliLogService.AppendLog(streamLog, Markup.Escape(response.Content!));
+                CliLogService.AppendLog(streamLog, $"[white]{Markup.Escape(response.Content!)}[/]");
             }
             else if (!string.IsNullOrWhiteSpace(response.Message))
             {
-                CliLogService.AppendLog(streamLog, Markup.Escape(response.Message));
+                CliLogService.AppendLog(streamLog, $"[white]{Markup.Escape(response.Message)}[/]");
             }
         }
         else
