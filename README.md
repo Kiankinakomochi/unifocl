@@ -68,7 +68,11 @@ Auto-detects installed agent tools (`claude`, `codex`) and writes the required c
 ## Requirements
 
 - **.NET 10** (or later) for the CLI.
-- **Unity 2020.1 or later** for editor scripts. Unity 2022.1+ is recommended — newer APIs (e.g. `FindObjectsByType`) are used when available, with automatic fallbacks for older versions. The Roslyn analyzer integration requires Unity 2022.2+.
+- **Unity 6000.0 or later** for anything that needs an Editor. For older Unity versions, use unifocl v3.
+- **The official Unity CLI** (`unity`). unifocl looks for it in `UNIFOCL_UNITY_CLI`, then on `PATH`, then in `~/.unity/bin`.
+- **The `com.unity.pipeline` package** in your project. `/init` adds it.
+
+Upgrading from v3? See [Migrating to v4](docs/migrating-to-v4.md), which also covers Unity's Terms of Service on automated access.
 
 ## Quick Start
 
@@ -77,7 +81,7 @@ Auto-detects installed agent tools (`claude`, `codex`) and writes the required c
 Launch the interactive shell to navigate your project at the speed of thought.
 
 ```sh
-# Start the unifocl bridge in your project
+# Start the interactive shell
 unifocl
 
 > /open ./MyUnityProject
@@ -113,6 +117,8 @@ unifocl returns a structured diff payload, letting the LLM verify the change bef
 
 Every mutation command supports `--dry-run`. The operation executes inside a Unity Undo group, captures a before/after diff, and immediately reverts—nothing touches the disk until you confirm.
 
+For Unity's own Pipeline commands and third-party ones, `/preview` does the same job: it runs the command in a sandbox, reports the changes, then undoes them.
+
 ### Custom MCP Tools with `[UnifoclCommand]`
 
 Expose your own C# editor methods as live MCP tools:
@@ -141,7 +147,7 @@ unifocl eval 'return Application.productName;'
 unifocl eval 'Undo.RecordObject(Camera.main, "t"); Camera.main.name = "CHANGED";' --dry-run
 ```
 
-Eval uses a dual-compiler strategy (Unity `AssemblyBuilder` in Bridge mode, bundled Roslyn in Host mode) and supports `async`/`await`, custom declarations, timeout protection, and `--dry-run` sandboxing. The entry point is always `async Task<object>`, so `await` works naturally.
+Eval uses a dual-compiler strategy (Unity `AssemblyBuilder` in a GUI Editor, bundled Roslyn in a batchmode Editor) and supports `async`/`await`, custom declarations, timeout protection, and `--dry-run` sandboxing. The entry point is always `async Task<object>`, so `await` works naturally.
 
 ### Asset Describe — Let Agents See Without Vision Tokens
 
@@ -179,8 +185,10 @@ To keep this README clean, detailed technical specifications and command lists h
 
 | Document | Description |
 | --- | --- |
+| [Migrating to v4](docs/migrating-to-v4.md) | New requirements, upgrade steps, removed features, and Unity's Terms of Service. |
 | [Command & TUI Reference](docs/command-reference.md) | Full list of slash commands, contextual operations, keyboard shortcuts, dry-run mechanics, and eval details. |
 | [Agentic Workflow & Architecture](docs/agentic-workflow.md) | Deep dive into the daemon architecture, JSON envelopes, ExecV2 endpoints, concurrent worktrees, and the Persistence Safety Contract. |
+| [Runtime Operations](docs/runtime-operations.md) | Controlling running players: targets, queries, jobs, streams, and scenario files. |
 | [Custom Commands Guide](docs/custom-commands.md) | How to expose your C# methods as MCP tools with `[UnifoclCommand]`. |
 | [MCP Server Architecture](docs/mcp-server-architecture.md) | Built-in MCP server setup, agent JSON configuration, and multi-client guide. |
 | [Editor Compilation](docs/editor-compilation.md) | Details on headless/CI compilation behavior and zero-touch recompilation. |

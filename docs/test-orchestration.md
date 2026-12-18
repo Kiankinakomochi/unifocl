@@ -132,12 +132,12 @@ Both operations are available via the structured `POST /agent/exec` endpoint.
 
 ## Execution Model
 
-There are two execution paths. unifocl picks one automatically by probing the project's daemon port:
+There are two execution paths. unifocl picks one automatically by checking whether an Editor with unifocl's commands has the project open:
 
 | Situation | Path |
 | --- | --- |
 | A project is open (`/open`, either mode) | **In-editor** — EditMode only |
-| No daemon answering | **Subprocess** — EditMode and PlayMode |
+| No Editor attached | **Subprocess** — EditMode and PlayMode |
 
 Both write the same NUnit v3 XML to the same location, so the output contract is identical either way.
 
@@ -149,7 +149,7 @@ EditMode tests run inside the editor that already holds the project, via the Tes
 - The editor runs the tests and writes NUnit XML with `TestRunnerApi.SaveResultToFile`.
 - Completion is signalled by a marker at `Temp/unifocl/test-results/<requestId>.json`, which the CLI polls.
 
-Results travel through disk rather than the response body because a test run can trigger a domain reload, which tears down the daemon socket and every in-memory continuation with it — the same handoff `/compile` uses.
+Results travel through disk rather than the response body because a test run can trigger a domain reload, which interrupts the in-flight command and drops every in-memory continuation — the same handoff `/compile` uses.
 
 `test list` also benefits: names and assemblies come from the test tree, so they are exact, where the subprocess path had to scrape them from stdout.
 
@@ -159,7 +159,7 @@ Results travel through disk rather than the response body because a test run can
 
 ### Subprocess
 
-unifocl resolves the Unity editor for the project via `UnityEditorPathService` (same path used by `/open` and `build.run`), then launches Unity with:
+unifocl resolves the Unity editor for the project via `UnityEditorPathService` and starts the Unity executable directly, not through the Unity CLI (see [Migrating to v4](migrating-to-v4.md#unitys-terms-of-service)):
 
 ```
 Unity -projectPath <path> -runTests -testPlatform <EditMode|PlayMode> -testResults <artifacts/test-results.xml> -batchmode -nographics
@@ -203,7 +203,7 @@ Multiple Unity instances cannot open the same project.
 
 Both `/open` modes hold that lock:
 
-- **Host mode** launches `Unity -projectPath <path> -batchmode -nographics -executeMethod ...`
+- **Host mode** starts a batchmode Editor with `unity open --batchmode`
 - **Bridge mode** attaches to your GUI editor
 
 **This does not affect EditMode runs**, which execute inside the attached editor and never launch a second Unity. It applies to the subprocess path only:
@@ -216,8 +216,8 @@ In those cases unifocl probes the lock before launching and fails immediately wi
 **To run a subprocess-path test suite, pick one:**
 
 - Quit the Unity editor holding the project, then run the tests
-- In **host mode**, `/close` releases the lock — the headless daemon exits with it
-- In **bridge mode**, `/close` does **not** release the lock: it detaches the session and restarts the bridge listener, leaving your GUI editor running. Quit the editor itself
+- In **host mode**, `/close` releases the lock — the batchmode Editor exits with it
+- In **bridge mode**, `/close` does **not** release the lock: it detaches the session and leaves your GUI editor running. Quit the editor itself
 - Point the run at a separate clone or git worktree (`unifocl exec "test run playmode" --project <other-path>`)
 
 ---

@@ -32,14 +32,13 @@ Notes:
 - `format` controls payload encoding (`json` or `yaml`).
 - `project`, `mode`, and `attach-port` seed runtime context so commands can execute without interactive setup.
 
-Agentic best-practice profile (native bridge + built-in MCP server):
+Agentic best-practice profile (`exec` + built-in MCP server):
 
-- Use native durable daemon HTTP mutation lifecycle for writes (`submit -> status -> result`).
 - Use `unifocl --mcp-server` when automation needs compact command lookup/context tools over stdio.
-- For project mutations, prefer durable lifecycle calls (`submit -> status -> result`) instead of relying on a single long HTTP response.
+- For project mutations, prefer durable lifecycle calls (`submit -> status -> result`) instead of relying on a single long response.
 - Reuse one `--session-seed` and one daemon attach target per workflow chain to avoid context rehydration churn.
 - For deterministic edits, prefer path-based targeting and perform grouped verification (`/dump hierarchy` + `/dump inspector`) after each mutation batch.
-- For concurrent agents, use one worktree and one daemon port per agent; do not run multiple mutating agents in the same worktree.
+- For concurrent agents, use one worktree per agent; do not run multiple mutating agents in the same worktree.
 
 ## 2. Unified Agentic Envelope
 
@@ -117,9 +116,9 @@ Context handling:
 - If required runtime state is missing (for example no attached daemon for `hierarchy`), response returns `E_MODE_INVALID` with a corrective hint.
 - Unsupported category returns `E_VALIDATION`.
 
-## 5. Daemon ExecV2 Endpoints
+## 5. ExecV2 Service Endpoints
 
-Daemon service mode exposes structured agent endpoints over **UDS** by default (socket at `~/.unifocl-runtime/daemon-{port}.sock`). HTTP access requires `--unsafe-http` at daemon start and the `X-Unifocl-Token` request header.
+unifocl's own service mode (a unifocl process, not the Unity Editor) exposes structured agent endpoints over **UDS** by default (socket at `~/.unifocl-runtime/daemon-{port}.sock`). HTTP access requires `--unsafe-http` at daemon start and the `X-Unifocl-Token` request header.
 
 Endpoint list:
 
@@ -225,7 +224,7 @@ Static OpenAPI contract:
 
 ## 8. Concurrent Worktree Integration (Parallel Agents)
 
-Agentic mode is designed to run safely across multiple autonomous agents by isolating each agent in its own worktree and daemon port.
+Agentic mode is designed to run safely across multiple autonomous agents by isolating each agent in its own worktree, with its own Editor.
 
 Use the built-in orchestration scripts:
 
@@ -252,7 +251,7 @@ src/unifocl/scripts/agent-worktree.sh init-smoke-agentic \
   --project-path .local/agentic-smoke-project \
   --format json
 
-# 4) Open project (provisions/attaches daemon via /open)
+# 4) Open project (attaches to its Editor, or starts one in batchmode)
 dotnet run --project src/unifocl/unifocl.csproj -- \
   exec "/open $(pwd)/../unifocl-agent-a/.local/agentic-smoke-project" \
   --agentic --project "$(pwd)/../unifocl-agent-a/.local/agentic-smoke-project" --mode project
@@ -267,11 +266,11 @@ dotnet run --project src/unifocl/unifocl.csproj -- \
 Concurrency safeguards:
 
 - one agent = one branch + one worktree.
-- one worktree = one daemon port.
+- one worktree = one project path = one Editor.
 - never let multiple agents mutate the same worktree concurrently.
 - tear down completed worktrees via script (`teardown`) or `git worktree remove --force`.
 
-Operating boundaries: no cross-worktree edits, no shared mutable daemon state, no daemon port reuse assumptions.
+Operating boundaries: no cross-worktree edits, no shared Editor.
 
 Smoke project default: `setup-smoke-project` seeds `Packages/manifest.json` with `com.unity.modules.imageconversion`.
 
@@ -283,29 +282,40 @@ unifocl is a .NET console application built for cross-platform compatibility (Wi
 
 1. **CLI Layer:** Handles commands, Spectre.Console human interactions, and stateless agentic routing.
 2. **Mode System:** Manages the context-aware environments (Hierarchy, Project, Inspector).
-3. **Daemon Layer:** A persistent background coordinator that tracks project state and serves as the backend API.
-4. **Bridge Mode Channel:** The communication interface between the daemon and an active Unity Editor/runtime.
+3. **Editor Link:** Sends each Editor request as a `unifocl.bridge` Pipeline command through the official Unity CLI.
+4. **Editor Package:** The unifocl code inside the Unity Editor, which registers those commands and runs them.
 
-### The unifocl Daemon
+### How unifocl Reaches the Editor
 
-The daemon is a localhost control process, not a kernel/OS-level file mutation service.
+```
+unifocl CLI / MCP server
+     |  unity mcp (kept running), or unity command (one process per call)
+     v
+Unity CLI
+     |
+     v
+com.unity.pipeline in the Unity Editor
+     |  unifocl.bridge commands
+     v
+unifocl Editor package
+```
 
-Current implementation summary:
+- **The Editor has no unifocl listener.** Every request goes through the Unity CLI. Requests never fall back to HTTP.
+- **One `unity mcp` process per project** stays running while unifocl runs, so a call takes milliseconds. Commands that the MCP server hides fall back to `unity command`.
+- **`/open` uses the Editor that already has the project open**, GUI or batchmode. If there is none, it starts one with `unity open --batchmode --until-ready`.
+- **`/close` shuts down batchmode Editors only.** A GUI Editor stays open. Closing does not save; scenes whose unsaved changes were dropped are listed as a warning.
+- **Batchmode Editors that unifocl starts quit when idle**, after 600 seconds without a unifocl command. Set `UNIFOCL_EDITOR_IDLE_TIMEOUT_SECONDS` to change this.
+- **The port shown for a project is an id** derived from the project path. Nothing listens on it.
 
-- **External transport (CLI <-> unifocl daemon):** The CLI and agents communicate with the unifocl daemon over a **Unix Domain Socket** (`~/.unifocl-runtime/daemon-{port}.sock`, chmod 0600) by default. An HTTP listener on `127.0.0.1:<port>` is only started when the daemon is launched with `--unsafe-http`, and requires the `X-Unifocl-Token` header (token written to `~/.unifocl-runtime/http-token-{port}.txt` at startup, chmod 0600). Request body size is capped at 1 MB on the HTTP path.
-- **Internal transport (unifocl daemon <-> Unity Editor):** The unifocl daemon communicates internally with the Unity Editor-side bridge (`CLIDaemon`) over a separate localhost HTTP channel — this is always local-only and not exposed to agents.
-- The daemon keeps a project-scoped session warm so commands do not need to cold-start Unity every time.
-- Mode selection is runtime-based:
-    - **Host mode:** If no suitable GUI editor bridge is attached, unifocl starts Unity in batch/no-graphics mode (`headless`) and serves commands through that Unity process.
-    - **Bridge mode:** If a GUI Unity editor for the same project is already active and attachable, unifocl routes commands to that live editor bridge endpoint.
-- Project operations are executed by Unity-side services/contracts (`CLIDaemon`/`DaemonProjectService`), then reported back to the CLI/Agent as typed ExecV2 responses.
-- If an endpoint is reachable but unhealthy (for example ping works but project commands do not), unifocl restarts and re-attaches the managed daemon path.
-- Daemon state is tracked per project (deterministic port + local `.unifocl` config/session metadata).
+**Terms used in these docs and in CLI messages:**
 
-What this means in practice:
+| Term | Meaning in v4 |
+| --- | --- |
+| Daemon | The Unity Editor a session is attached to. "Requires the daemon" means "open the project first". |
+| Bridge mode | That Editor is a GUI Editor. |
+| Host mode | That Editor runs in batchmode, usually because unifocl started it. |
 
-- unifocl does not bypass Unity with privileged OS hooks.
-- It either executes through a Host-mode Unity runtime or through a Bridge-mode attached editor runtime, depending on what is available.
+The ExecV2 service in [section 5](#5-execv2-service-endpoints) is the exception: it is a unifocl process. It listens on a Unix domain socket (`~/.unifocl-runtime/daemon-{port}.sock`, chmod 0600). With `--unsafe-http` it also listens on `127.0.0.1:<port>` and requires the `X-Unifocl-Token` header. The token is in `~/.unifocl-runtime/http-token-{port}.txt`, and request bodies are capped at 1 MB.
 
 ## Persistence Safety Contract
 

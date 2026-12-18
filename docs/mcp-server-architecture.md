@@ -9,7 +9,7 @@ The built-in MCP server is designed to reduce prompt/token overhead for automati
 - Transport: stdio
 - Server process: `unifocl --mcp-server`
 - SDK: .NET MCP C# SDK (`ModelContextProtocol` + `Microsoft.Extensions.Hosting`)
-- Mutation business logic: remains in unifocl daemon HTTP endpoints (not moved into MCP tools)
+- Mutation logic: runs in the Unity Editor as `unifocl.bridge` Pipeline commands, which unifocl calls through the official Unity CLI
 
 ## Runtime Architecture
 
@@ -19,8 +19,8 @@ flowchart LR
     B --> C["Command Lookup Tools"]
     C --> D["CliCommandCatalog (root/project/inspector)"]
     A -->|exec /open /dump /...| E["unifocl CLI / agentic mode"]
-    E --> F["unifocl Daemon HTTP"]
-    F --> G["Unity Editor Bridge"]
+    E --> F["Unity CLI (unity mcp)"]
+    F --> G["Unity Editor (com.unity.pipeline + unifocl commands)"]
 ```
 
 Architecture boundary:
@@ -28,7 +28,7 @@ Architecture boundary:
 1. MCP server scope:
    - command discovery and lookup (`ListCommands`, `LookupCommand`)
    - low-token context hydration for agents
-2. Daemon scope:
+2. Editor scope, reached through the Unity CLI:
    - project/hierarchy/inspector/build mutation execution
    - durable mutation lifecycle (`submit -> status -> result`)
 
