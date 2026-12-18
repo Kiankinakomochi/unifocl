@@ -1,5 +1,6 @@
 #if UNITY_EDITOR
 using System;
+using System.Collections.Concurrent;
 using System.Threading.Tasks;
 using UniFocl.SharedModels;
 using UnityEditor;
@@ -24,6 +25,7 @@ namespace UniFocl.EditorBridge
         private static readonly object ProjectCommandStatusLock = new();
         private static ProjectCommandStatusResponse _projectCommandStatus = new();
         private static string _projectCommandStageLogSignature = string.Empty;
+        private static readonly ConcurrentQueue<Action> MainThreadActions = new();
 
         static CLIDaemon()
         {
@@ -39,6 +41,8 @@ namespace UniFocl.EditorBridge
             RefreshEditorStateCache();
             EditorApplication.update -= RefreshEditorStateCache;
             EditorApplication.update += RefreshEditorStateCache;
+            EditorApplication.update -= RunMainThreadActions;
+            EditorApplication.update += RunMainThreadActions;
         }
 
         internal static DateTime LastActivityUtc => _lastActivityUtc;
@@ -50,6 +54,7 @@ namespace UniFocl.EditorBridge
 
         /// <summary>
         /// Runs <paramref name="action"/> on the main thread on a later Editor update, from any thread.
+        /// It does not use <c>EditorApplication.delayCall</c>, which Unity holds while the Editor is unfocused.
         /// </summary>
         internal static void DispatchOnMainThread(Action action)
         {
@@ -58,7 +63,13 @@ namespace UniFocl.EditorBridge
                 return;
             }
 
-            EditorApplication.delayCall += () =>
+            MainThreadActions.Enqueue(action);
+        }
+
+        private static void RunMainThreadActions()
+        {
+            // Only what is queued now: an action that queues another one gets it on the next update.
+            for (var remaining = MainThreadActions.Count; remaining > 0 && MainThreadActions.TryDequeue(out var action); remaining--)
             {
                 try
                 {
@@ -68,7 +79,7 @@ namespace UniFocl.EditorBridge
                 {
                     Debug.LogError($"[unifocl] delayed main-thread action failed: {ex.GetType().Name}: {ex.Message}");
                 }
-            };
+            }
         }
 
         internal static void MarkAssetIndexDirty() => DaemonAssetIndexService.MarkDirty();

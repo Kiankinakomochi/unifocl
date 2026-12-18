@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using UnityEditor;
 using UnityEngine;
 
 namespace UniFocl.EditorBridge
@@ -10,6 +11,14 @@ namespace UniFocl.EditorBridge
     internal static class DaemonMutationCommandStore
     {
         private static readonly object IoSync = new();
+        private static string? _storageRoot;
+
+        // Application.dataPath belongs to the main thread, and status requests read the store from others.
+        [InitializeOnLoadMethod]
+        private static void CaptureStorageRoot()
+        {
+            _storageRoot = ResolveStorageRoot();
+        }
 
         public static DurableMutationCommandEnvelope CreateEnvelope(ProjectCommandRequest request)
         {
@@ -178,6 +187,11 @@ namespace UniFocl.EditorBridge
         }
 
         private static string GetStorageRoot()
+        {
+            return _storageRoot ??= ResolveStorageRoot();
+        }
+
+        private static string ResolveStorageRoot()
         {
             var projectRoot = Directory.GetParent(Application.dataPath)?.FullName
                               ?? throw new InvalidOperationException("failed to resolve Unity project root");

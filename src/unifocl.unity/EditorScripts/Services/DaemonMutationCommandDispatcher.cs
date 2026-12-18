@@ -4,7 +4,6 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using UnityEditor;
 using UnityEngine;
 
 namespace UniFocl.EditorBridge
@@ -27,7 +26,7 @@ namespace UniFocl.EditorBridge
                 _initialized = true;
             }
 
-            EditorApplication.delayCall += RecoverPendingCommands;
+            CLIDaemon.DispatchOnMainThread(RecoverPendingCommands);
         }
 
         public static ProjectCommandAcceptedResponse Submit(ProjectCommandRequest request)
