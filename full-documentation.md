@@ -773,11 +773,11 @@ These commands manage your session, project loading, and configuration. In the i
 | `/unity set <path>` |  | Set default Unity editor path. |
 | `/build run [target] [--dev] [--debug] [--clean] [--path <output-path>]` | `/b` | Trigger a Unity player build. If target is omitted, choose from an interactive target selector. |
 | `/build exec <Method>` | `/bx` | Execute a static build method (e.g., `CI.Builder.BuildAndroidProd`). |
-| `/build scenes` |  | Open an interactive TUI to view, toggle, and reorder build scenes. |
+| `/build scenes` |  | Open an interactive TUI to view, toggle, and reorder build scenes. Needs an interactive terminal. |
 | `/build addressables [--clean] [--update]` | `/ba` | Trigger an Addressables content build (full or update mode). |
 | `/build cancel` |  | Request cancellation for the active build process via daemon. |
 | `/build targets` |  | List platform build support currently available in this Unity Editor. |
-| `/build logs` |  | Reopen live build log tail (restartable, with error filtering). |
+| `/build logs` |  | Reopen live build log tail (restartable, with error filtering). Without an interactive terminal, print the last 200 lines and return. |
 | `/build snapshot-packages` |  | Snapshot `Packages/manifest.json` to a timestamped file under `.unifocl-runtime/snapshots/`. |
 | `/build preflight` |  | Run scene-list + build-settings + packages validators sequentially and report aggregated pass/fail before a build. |
 | `/build artifact-metadata` |  | Show file list, sizes, and target from the last captured build report. |
