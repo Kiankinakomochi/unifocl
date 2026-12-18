@@ -633,7 +633,8 @@ namespace UniFocl.EditorBridge
                 {
                     var requestId = request.QueryString["requestId"] ?? string.Empty;
                     MarkActivity();
-                    var response = await ExecuteOnMainThreadAsync(() => DaemonProjectService.GetMutationStatusPayload(requestId));
+                    // Reads the command's state file, so a build that blocks the main thread does not delay it.
+                    var response = DaemonProjectService.GetMutationStatusPayload(requestId);
                     await WriteJsonResponseAsync(context.Response, response, cancellationToken: cancellationToken);
                     return;
                 }
@@ -642,7 +643,7 @@ namespace UniFocl.EditorBridge
                 {
                     var requestId = request.QueryString["requestId"] ?? string.Empty;
                     MarkActivity();
-                    var response = await ExecuteOnMainThreadAsync(() => DaemonProjectService.GetMutationResultPayload(requestId));
+                    var response = DaemonProjectService.GetMutationResultPayload(requestId);
                     await WriteJsonResponseAsync(context.Response, response, cancellationToken: cancellationToken);
                     return;
                 }
@@ -1863,6 +1864,15 @@ namespace UniFocl.EditorBridge
             {
                 item.Completion.TrySetException(ex);
             }
+        }
+
+        /// <summary>
+        /// Runs <paramref name="action"/> on a later Editor update, even when called on the main thread. Use it
+        /// for work that blocks the main thread, so the request that started it is answered first.
+        /// </summary>
+        internal static void EnqueueOnMainThread(Action action)
+        {
+            _mainThreadActionQueue.Enqueue(action);
         }
 
         internal static void DispatchOnMainThread(Action action)

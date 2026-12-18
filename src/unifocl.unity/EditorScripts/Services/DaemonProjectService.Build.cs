@@ -561,7 +561,8 @@ namespace UniFocl.EditorBridge
 
             Application.logMessageReceivedThreaded += OnUnityLog;
             AppendBuildDiagnostic($"build action scheduled on main thread dispatcher (batch={Application.isBatchMode})");
-            CLIDaemon.DispatchOnMainThread(RunBackground);
+            // Never inline: the build would hold back the reply to its own request until the CLI gives up.
+            CLIDaemon.EnqueueOnMainThread(RunBackground);
 
             void RunBackground()
             {
