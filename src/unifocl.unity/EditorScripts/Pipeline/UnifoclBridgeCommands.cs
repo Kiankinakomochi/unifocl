@@ -82,8 +82,9 @@ namespace UniFocl.EditorBridge.Pipeline
             return Reply(cmd, DaemonProjectService.SubmitMutationPayload(payload));
         }
 
+        // Status and result read the mutation's state file, so they answer while a build holds the main thread.
         [CliCommand(Group, "mutation_status", "unifocl CLI link: stage of a durable project mutation",
-            Effect = CommandEffect.ReadOnly)]
+            Effect = CommandEffect.ReadOnly, MainThreadRequired = false)]
         internal static ExitCode MutationStatus(CommandContext cmd, [CliArg("request-id", "Request id", Required = true)] string requestId)
         {
             CLIDaemon.MarkActivity();
@@ -91,7 +92,7 @@ namespace UniFocl.EditorBridge.Pipeline
         }
 
         [CliCommand(Group, "mutation_result", "unifocl CLI link: result of a finished durable project mutation",
-            Effect = CommandEffect.ReadOnly)]
+            Effect = CommandEffect.ReadOnly, MainThreadRequired = false)]
         internal static ExitCode MutationResult(CommandContext cmd, [CliArg("request-id", "Request id", Required = true)] string requestId) =>
             Reply(cmd, DaemonProjectService.GetMutationResultPayload(requestId));
 
