@@ -4,6 +4,8 @@ using Spectre.Console;
 
 internal static class BuildLogTailService
 {
+    private const int MAX_VISIBLE_LINES = 200;
+
     public static bool TryRunFromArgs(string[] args)
     {
         if (args.Length < 2 || !args[0].Equals("--build-log-tail", StringComparison.OrdinalIgnoreCase))
@@ -11,7 +13,15 @@ internal static class BuildLogTailService
             return false;
         }
 
-        RunInteractive(args[1], "Build Logs");
+        if (CliConsoleInput.CanReadKeys)
+        {
+            RunInteractive(args[1], "Build Logs");
+        }
+        else
+        {
+            WriteSnapshot(args[1], "Build Logs", line => CliTheme.MarkupLine(line));
+        }
+
         return true;
     }
 
@@ -53,14 +63,13 @@ internal static class BuildLogTailService
         var offset = 0L;
         var lines = new List<(string Level, string Text)>();
         var errorsOnly = false;
-        var keep = 200;
 
         while (true)
         {
             ReadNewLines(logPath, ref offset, lines);
-            if (lines.Count > keep)
+            if (lines.Count > MAX_VISIBLE_LINES)
             {
-                lines.RemoveRange(0, lines.Count - keep);
+                lines.RemoveRange(0, lines.Count - MAX_VISIBLE_LINES);
             }
 
             if (!Console.IsOutputRedirected)
@@ -108,6 +117,32 @@ internal static class BuildLogTailService
                     break;
                 }
             }
+        }
+    }
+
+    /// <summary>Writes the last lines of the build log once, for callers without an interactive terminal.</summary>
+    public static void WriteSnapshot(string logPath, string title, Action<string> log)
+    {
+        var lines = new List<(string Level, string Text)>();
+        var offset = 0L;
+        ReadNewLines(logPath, ref offset, lines);
+
+        log($"[grey]build[/]: {Markup.Escape(title)} [white]{Markup.Escape(logPath)}[/]");
+        if (lines.Count == 0)
+        {
+            log("[grey]build[/]: no log lines captured");
+            return;
+        }
+
+        if (lines.Count > MAX_VISIBLE_LINES)
+        {
+            log($"[grey]build[/]: showing the last {MAX_VISIBLE_LINES} of {lines.Count} lines");
+        }
+
+        foreach (var line in lines.TakeLast(MAX_VISIBLE_LINES))
+        {
+            // [white] marks text that is only passed on, so "error" in a log line does not fail this command.
+            log($"[white]{Markup.Escape(line.Level)}: {Markup.Escape(line.Text)}[/]");
         }
     }
 

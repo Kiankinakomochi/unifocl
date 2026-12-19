@@ -82,6 +82,14 @@ namespace UniFocl.EditorBridge
         private const string CompilePendingForceRecompileKey = "unifocl.compile.pendingForceRecompile";
         private const string CompilePendingStartedAtUtcKey = "unifocl.compile.pendingStartedAtUtc";
 
+        // Unity calls this on the main thread after every domain load, before any command can arrive.
+        // Every entry point then sees the id, including the mutation dispatcher, which bypasses ExecuteAsync.
+        [InitializeOnLoadMethod]
+        private static void CaptureUnityMainThreadId()
+        {
+            _unityMainThreadId = Environment.CurrentManagedThreadId;
+        }
+
         [InitializeOnLoadMethod]
         private static void InitializeCompilationTracking()
         {
@@ -349,11 +357,6 @@ namespace UniFocl.EditorBridge
 
         private static Task<string> ExecuteAsync(string payload, bool durableDispatch)
         {
-            if (_unityMainThreadId == 0)
-            {
-                _unityMainThreadId = Environment.CurrentManagedThreadId;
-            }
-
             DaemonMutationCommandDispatcher.Initialize();
 
             ProjectCommandRequest? request;
