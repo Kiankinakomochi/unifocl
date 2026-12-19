@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.20.2 - 2026-12-19
+### Fixed
+- `/build run` and `/build exec` no longer depend on an earlier project command having reached the editor. Sent first after the editor started or reloaded its scripts, a build could stay queued forever or crash the editor. Run `/init` once to refresh the editor bridge.
+
 ## 3.20.1 - 2026-12-19
 ### Fixed
 - `/build run`, `/build exec` and `/build addressables` no longer end with "Cannot see if a key has been pressed" when there is no interactive console (MCP, `exec --agentic`, redirected stdin). They wait for the build and return its result.
