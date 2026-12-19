@@ -167,7 +167,7 @@ internal sealed class DiagCommandService
         }
         else if (inProgress)
         {
-            log($"  [{CliTheme.Warning}]compilation in progress — results reflect the previous pass; retry when it finishes[/]");
+            log($"  [{CliTheme.Warning}]compilation in progress — no result yet; retry when it finishes[/]");
         }
 
         foreach (var msg in result.Messages)
