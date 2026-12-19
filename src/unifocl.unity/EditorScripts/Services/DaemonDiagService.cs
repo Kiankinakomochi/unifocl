@@ -70,6 +70,20 @@ namespace UniFocl.EditorBridge
         {
             var assemblies = CompilationPipeline.GetAssemblies();
 
+            // While a compile is running there is no verdict yet: the captured messages and
+            // Unity's failure flag can belong to the previous pass, and a new assembly has no
+            // DLL until the pass ends. Report neither success nor failure.
+            if (EditorApplication.isCompiling)
+            {
+                var pending = new DiagCompileErrorsResult
+                {
+                    assemblyCount = assemblies.Length,
+                    compilationInProgress = true
+                };
+                return BuildDiagResponse("compile-errors", JsonUtility.ToJson(pending),
+                    "compilation in progress — no result yet; retry when it finishes", ok: false);
+            }
+
             // Read errors from the event-based compilation state cache.
             // Unity surfaces per-message file/line context inside the message string
             // (e.g. "Assets/Foo.cs(42,5): error CS0246: ..."), so we preserve the
@@ -143,19 +157,6 @@ namespace UniFocl.EditorBridge
                 scriptCompilationFailed = false;
             }
 
-            // While a compile is still running every signal above reflects the
-            // PREVIOUS pass, so a clean answer would be premature — report the
-            // in-progress state instead of asserting success.
-            bool compilationInProgress;
-            try
-            {
-                compilationInProgress = EditorApplication.isCompiling;
-            }
-            catch
-            {
-                compilationInProgress = false;
-            }
-
             var compilationFailed = scriptCompilationFailed || messages.Count > 0;
             if (compilationFailed && messages.Count == 0)
             {
@@ -174,7 +175,6 @@ namespace UniFocl.EditorBridge
                 errorCount = errorCount,
                 warningCount = 0,
                 compilationFailed = compilationFailed,
-                compilationInProgress = compilationInProgress,
                 missingAssemblies = missingAssemblies.ToArray(),
                 messages = messages.ToArray()
             };
@@ -183,17 +183,13 @@ namespace UniFocl.EditorBridge
             {
                 summary = $"compilation failed — {errorCount} error(s), {missingAssemblies.Count} of {assemblies.Length} assembl(ies) missing compiled output";
             }
-            else if (compilationInProgress)
-            {
-                summary = "compilation in progress — results reflect the previous pass; retry when it finishes";
-            }
             else
             {
                 summary = $"{assemblies.Length} assembl(ies), 0 error(s)";
             }
 
             return BuildDiagResponse("compile-errors", JsonUtility.ToJson(result), summary,
-                ok: !compilationFailed && !compilationInProgress);
+                ok: !compilationFailed);
         }
 
         // ── diag-assembly-graph ─────────────────────────────────────────
