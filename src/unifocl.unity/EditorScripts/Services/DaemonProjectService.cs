@@ -86,6 +86,11 @@ namespace UniFocl.EditorBridge
         // domain, which would otherwise reset _compilationState to "not succeeded".
         private const string CompileLastStatusKey = "unifocl.compile.lastStatus";
 
+        // Unity raises the same pipeline events when /eval builds its snippet in a GUI Editor. /eval sets
+        // SnippetCompileStarting, and the next pass is then left out of the project's compile state.
+        internal static bool SnippetCompileStarting;
+        private static bool _ignoreCurrentPass;
+
         // Unity calls this on the main thread after every domain load, before any command can arrive.
         // Every entry point then sees the id, including the mutation dispatcher, which bypasses ExecuteAsync.
         [InitializeOnLoadMethod]
@@ -140,6 +145,13 @@ namespace UniFocl.EditorBridge
 
         private static void OnCompilationStarted(object obj)
         {
+            _ignoreCurrentPass = SnippetCompileStarting;
+            SnippetCompileStarting = false;
+            if (_ignoreCurrentPass)
+            {
+                return;
+            }
+
             _pendingErrors.Clear();
             _pendingWarnings.Clear();
 
@@ -161,6 +173,11 @@ namespace UniFocl.EditorBridge
 
         private static void OnAssemblyCompilationFinished(string assemblyPath, CompilerMessage[] messages)
         {
+            if (_ignoreCurrentPass)
+            {
+                return;
+            }
+
             string assemblyName = string.IsNullOrEmpty(assemblyPath)
                 ? string.Empty
                 : Path.GetFileName(assemblyPath);
@@ -212,6 +229,12 @@ namespace UniFocl.EditorBridge
 
         private static void OnCompilationFinished(object obj)
         {
+            if (_ignoreCurrentPass)
+            {
+                _ignoreCurrentPass = false;
+                return;
+            }
+
             string finishedAtUtc = DateTime.UtcNow.ToString("O");
             string startedAtUtc = SessionState.GetString(CompilePendingStartedAtUtcKey, string.Empty);
             bool succeeded = _pendingErrors.Count == 0;
