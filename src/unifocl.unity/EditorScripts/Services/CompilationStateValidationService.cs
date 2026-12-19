@@ -36,12 +36,14 @@ namespace UniFocl.EditorBridge
             public static ValidationResult Failure(string code, string message) => new(false, code, message);
         }
 
+        public const string AlreadyCompilingCode = "already-compiling";
+
         public static ValidationResult Validate()
         {
             if (EditorApplication.isCompiling)
             {
                 return ValidationResult.Failure(
-                    "already-compiling",
+                    AlreadyCompilingCode,
                     "Compilation is already in progress. Wait for it to finish before requesting another compile.");
             }
 

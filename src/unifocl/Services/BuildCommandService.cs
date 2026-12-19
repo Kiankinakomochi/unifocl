@@ -9,6 +9,7 @@ internal sealed class BuildCommandService
     private static readonly TimeSpan BuildMonitorPeriodicRenderInterval = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan UnityHubInstallTimeout = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan AdbInstallTimeout = TimeSpan.FromMinutes(2);
+    private const string BuildSettingsAssetPath = "ProjectSettings/EditorBuildSettings.asset";
     private static readonly JsonSerializerOptions WriteJsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase
@@ -56,6 +57,9 @@ internal sealed class BuildCommandService
                 return;
             case "exec":
                 await HandleExecAsync(tokens, session, daemonControlService, daemonRuntime, log);
+                return;
+            case "scenes" when tokens.Count > 2 && tokens[2].Equals("set", StringComparison.OrdinalIgnoreCase):
+                await HandleScenesSetAsync(input, session, daemonControlService, daemonRuntime, log);
                 return;
             case "scenes":
                 await HandleScenesAsync(tokens, session, daemonControlService, daemonRuntime, log);
@@ -288,7 +292,7 @@ internal sealed class BuildCommandService
     {
         if (tokens.Count != 2)
         {
-            log("[x] usage: /build scenes");
+            log("[red]error[/]: usage: /build scenes  (interactive)  or  /build scenes set <json-array>");
             return;
         }
 
@@ -351,6 +355,65 @@ internal sealed class BuildCommandService
                 session,
                 new ProjectCommandRequestDto("build-scenes-set", null, null, content)));
         EmitProjectResponse("build scenes", saveResponse, log);
+    }
+
+    private async Task HandleScenesSetAsync(
+        string input,
+        CliSessionState session,
+        DaemonControlService daemonControlService,
+        DaemonRuntime daemonRuntime,
+        Action<string> log)
+    {
+        const string actionLabel = "build scenes set";
+        var projectPath = session.CurrentProjectPath!;
+        if (!BuildScenesSetArguments.TryParse(input, out var scenePaths, out var dryRun, out var error)
+            || !BuildScenesSetArguments.TryValidateScenes(projectPath, scenePaths, out error))
+        {
+            // "error:" survives markup stripping, so one-shot callers get a nonzero exit code.
+            log($"[red]error[/]: {actionLabel}: {Markup.Escape(error)}");
+            return;
+        }
+
+        var guard = ProjectVcsProfileService.EnsureInteractiveMutationReady(projectPath, session);
+        if (!guard.Allowed)
+        {
+            log($"[red]error[/]: {actionLabel}: {Markup.Escape(guard.Message)}");
+            return;
+        }
+
+        var unityReady = await RunWithSpinnerAsync(
+            "Ensuring Unity bridge context...",
+            () => EnsureUnityContextAsync(session, daemonControlService, daemonRuntime, requireUnityBridge: true));
+        if (!unityReady)
+        {
+            log($"[x] {actionLabel} failed: Unity editor bridge is unavailable; set UNITY_PATH or open Unity editor for this project");
+            return;
+        }
+
+        var payload = new BuildScenesUpdateRequestPayload(
+            scenePaths.Select(path => new BuildSceneEntryPayload(path, Enabled: true)).ToList());
+        using var dryRunScope = CliDryRunScope.Push(dryRun);
+        var request = ProjectVcsProfileService.EnrichProjectMutationIntent(
+            new ProjectCommandRequestDto(
+                "build-scenes-set",
+                null,
+                null,
+                JsonSerializer.Serialize(payload, WriteJsonOptions)),
+            projectPath,
+            BuildSettingsAssetPath);
+        var response = await RunWithSpinnerAsync(
+            "Saving build scenes...",
+            () => ExecuteProjectCommandAsync(session, request));
+
+        if (response.Ok && CliDryRunDiffService.TryCaptureDiffFromContent(response.Content, out var diff) && diff is not null)
+        {
+            var lines = new List<string>();
+            CliDryRunDiffService.AppendUnifiedDiffToLog(lines, diff);
+            lines.ForEach(log);
+            return;
+        }
+
+        EmitProjectResponse(actionLabel, response, log);
     }
 
     private async Task HandleAddressablesAsync(

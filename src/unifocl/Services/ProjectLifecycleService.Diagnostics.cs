@@ -177,11 +177,10 @@ internal sealed partial class ProjectLifecycleService
             return await HandleWindowsUpdateAsync(release, releaseVersion, platformSpec, log);
         }
 
-        var asset = release.Assets.FirstOrDefault(candidate =>
-            candidate.Name.EndsWith(platformSpec.AssetSuffix, StringComparison.OrdinalIgnoreCase));
+        var asset = SelectReleaseAsset(release, platformSpec);
         if (asset is null)
         {
-            log($"[red]error[/]: no release asset found for {Markup.Escape(platformSpec.Label)}");
+            log($"[red]error[/]: {Markup.Escape(DescribeMissingAsset(release, platformSpec))}");
             log("[grey]update[/]: available assets");
             foreach (var candidate in release.Assets)
             {
@@ -249,7 +248,9 @@ internal sealed partial class ProjectLifecycleService
         }
 
         var processPath = Environment.ProcessPath;
-        if (string.IsNullOrWhiteSpace(processPath) || !File.Exists(processPath))
+        if (string.IsNullOrWhiteSpace(processPath)
+            || !File.Exists(processPath)
+            || Path.GetFileName(processPath).Equals("dotnet", StringComparison.Ordinal))
         {
             var stagedPath = StageDownloadedExecutableForManualInstall(
                 extractedExecutablePath,
@@ -261,25 +262,20 @@ internal sealed partial class ProjectLifecycleService
             return true;
         }
 
-        var processDirectory = Path.GetDirectoryName(processPath) ?? Directory.GetCurrentDirectory();
         try
         {
-            File.Copy(extractedExecutablePath, processPath, overwrite: true);
-            TryApplyUnixExecutableMode(processPath);
-            log($"[green]update[/]: updated executable in place -> [white]{Markup.Escape(processPath)}[/]");
+            var replacedPath = ExecutableReplacer.Replace(extractedExecutablePath, processPath);
+            log($"[green]update[/]: updated executable in place -> [white]{Markup.Escape(replacedPath)}[/]");
             log("[grey]update[/]: restart unifocl to use the new version");
             return true;
         }
         catch (Exception ex)
         {
-            var stagedPath = StageDownloadedExecutableForManualInstall(
-                extractedExecutablePath,
-                releaseVersion,
-                platformSpec.ExecutableName,
-                processDirectory);
-            log($"[yellow]update[/]: in-place replacement failed ({Markup.Escape(ex.Message)})");
-            log($"[green]update[/]: downloaded latest binary -> [white]{Markup.Escape(stagedPath)}[/]");
-            log($"[grey]update[/]: replace [white]{Markup.Escape(processPath)}[/] with staged binary after quitting unifocl");
+            // Nothing can be staged beside the executable when its directory is the reason for the failure.
+            TryApplyUnixExecutableMode(extractedExecutablePath);
+            log($"[red]error[/]: in-place replacement failed ({Markup.Escape(ex.Message)})");
+            log($"[grey]update[/]: downloaded latest binary -> [white]{Markup.Escape(extractedExecutablePath)}[/]");
+            log($"[grey]update[/]: replace [white]{Markup.Escape(processPath)}[/] with it, using the permissions that path needs");
             return true;
         }
     }
@@ -352,11 +348,10 @@ internal sealed partial class ProjectLifecycleService
         }
 
         // Manual install path: download, extract, deferred binary swap.
-        var asset = release.Assets.FirstOrDefault(candidate =>
-            candidate.Name.EndsWith(platformSpec.AssetSuffix, StringComparison.OrdinalIgnoreCase));
+        var asset = SelectReleaseAsset(release, platformSpec);
         if (asset is null)
         {
-            log($"[red]error[/]: no release asset found for {Markup.Escape(platformSpec.Label)}");
+            log($"[red]error[/]: {Markup.Escape(DescribeMissingAsset(release, platformSpec))}");
             return true;
         }
 

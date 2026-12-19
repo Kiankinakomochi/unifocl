@@ -1,5 +1,11 @@
+using System.Text.RegularExpressions;
+
 internal static class CliAgenticIssueService
 {
+    // Commands mark a success line with a leading [green], and print text they only pass on (test names,
+    // eval results, response JSON) in [white] or the muted color. Words in those lines are not a verdict.
+    private static readonly Regex NonIssueStyleRegex = new(@"^\s*\[(green|white)\]", RegexOptions.Compiled);
+
     public static (List<AgenticError> Errors, List<AgenticWarning> Warnings, bool RequiresEscalation, string? EscalationEvidence) ParseAgenticIssuesFromLogs(List<string> streamLog)
     {
         var errors = new List<AgenticError>();
@@ -9,6 +15,12 @@ internal static class CliAgenticIssueService
         {
             var line = AgenticFormatter.StripMarkup(raw);
             if (string.IsNullOrWhiteSpace(line))
+            {
+                continue;
+            }
+
+            if (NonIssueStyleRegex.IsMatch(raw)
+                || raw.StartsWith($"[{CliTheme.TextMuted}]", StringComparison.Ordinal))
             {
                 continue;
             }
@@ -73,9 +85,10 @@ internal static class CliAgenticIssueService
     /// caught by the right. Real failure messages ("failed to write", "compile: failed") keep a
     /// separator on both sides and still match.
     /// </remarks>
-    internal static bool ContainsFailureWord(string normalizedLine)
+    internal static bool ContainsFailureWord(string normalizedLine) => ContainsWord(normalizedLine, "failed");
+
+    private static bool ContainsWord(string normalizedLine, string token)
     {
-        const string token = "failed";
         for (var index = normalizedLine.IndexOf(token, StringComparison.Ordinal);
              index >= 0;
              index = normalizedLine.IndexOf(token, index + 1, StringComparison.Ordinal))
@@ -174,8 +187,9 @@ internal static class CliAgenticIssueService
             return "E_VCS_SETUP_REQUIRED";
         }
 
-        if (normalizedLine.Contains("open a project first") || normalizedLine.Contains("mode"))
+        if (normalizedLine.Contains("open a project first") || ContainsWord(normalizedLine, "mode"))
         {
+            // Whole word: "Bridge mode" is a context error, "EditMode" and "PlayMode" are test platforms.
             return "E_MODE_INVALID";
         }
 

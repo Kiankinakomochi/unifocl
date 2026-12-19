@@ -345,11 +345,20 @@ internal sealed partial class DaemonControlService
         return true;
     }
 
+    /// <summary>
+    /// Stops licensing clients left behind by exited editors. One client serves every editor and the
+    /// Hub of a user, so nothing is stopped while any of them is still running.
+    /// </summary>
     public int StopUnityLicensingClients(Action<string> log)
     {
         List<Process> processes;
         try
         {
+            if (UnityProcessLocator.IsAnyEditorOrHubRunning())
+            {
+                return 0;
+            }
+
             processes = Process.GetProcesses()
                 .Where(IsUnityLicensingClientProcess)
                 .ToList();
@@ -454,7 +463,7 @@ internal sealed partial class DaemonControlService
 
         try
         {
-            return Process.GetProcessesByName("Unity").Any() || Process.GetProcessesByName("Unity Editor").Any();
+            return UnityProcessLocator.IsEditorRunningForProject(projectPath);
         }
         catch
         {

@@ -1,5 +1,30 @@
 # Changelog
 
+## 3.20.0 - 2026-12-18
+### Added
+- Releases include a self-contained Linux x64 build, and `scripts/install.sh` installs it to `~/.local/bin`.
+- `/update` supports Linux x64.
+
+### Fixed
+- `/update` on macOS and Linux swaps the binary with an atomic rename, so a failed update leaves the installed version intact.
+### Fixed
+- `/asset create-script <name> <path>` works again: it creates the script at the given folder or `.cs` path and rejects invalid class names, existing files and paths outside `Assets`.
+- `/build scenes set <json-array>` sets the build scene list instead of answering with the `/build scenes` usage line. Invalid JSON and missing scenes are reported as errors and change nothing.
+- `--dry-run` on a build scene update shows the actual scene list diff. Run `/init` once to refresh the editor bridge.
+### Fixed
+- Detect a running Unity editor on Linux, so `/open` waits for its bridge instead of launching a second headless editor on the same project.
+- Host-mode `/eval` finds the compiler bundled with Linux editors and with editors that ship a full .NET SDK.
+- `/close`, exit and startup recovery no longer stop the Unity licensing client while Unity Hub or any editor is running.
+### Fixed
+- A passing `/test run` exits 0 in agentic and one-shot exec. Its `failed=0` summary was read as a failure, and `EditMode`/`PlayMode` as a wrong-mode error.
+- `/test`, `/compile`, `/console`, `/playmode`, `/time`, `/profiler`, `/recorder`, `/timeline` and `/probuilder` without an open project now exit 2 (`E_MODE_INVALID`) instead of 0.
+- `/test` commands that could not run (locked project, missing editor, timeout) now exit non-zero.
+- Test names, `/eval` results and response JSON that contain the word "failed" no longer turn a successful command into an error.
+- `/compile request` exits non-zero whenever it did not do what was asked: rejection, no daemon, a lost reply, and with `--wait` compile errors or a timeout. "rejected" is now used only when the editor refused the request.
+- `/compile request` while a compile is already running reports that and exits 0, unless `--force` or `--wait` was given.
+- `/compile request` in Host mode is rejected with a clear message. It was accepted before, but never ran and blocked every later request.
+- A project command whose result is briefly unavailable during a domain reload is polled again instead of being reported as failed.
+
 ## 3.19.1 - 2026-11-23
 ### Fixed
 - Dry-runs (`/mutate --dry-run`, hierarchy and inspector dry-runs, batch dry-runs, `/eval --dry-run`) no longer revert earlier daemon mutations and then save the reverted scene. Each dry-run now opens its own Undo group and reverts only that group (#223).

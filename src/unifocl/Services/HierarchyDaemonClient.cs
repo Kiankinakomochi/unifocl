@@ -347,7 +347,9 @@ internal sealed class HierarchyDaemonClient
             var resultPayload = await SendGetAsync($"http://127.0.0.1:{port}/project/mutation/result?requestId={Uri.EscapeDataString(requestId)}", BuildStatusTimeout);
             if (string.IsNullOrWhiteSpace(resultPayload))
             {
-                return new ProjectCommandResponseDto(false, $"mutation completed but result payload is unavailable (requestId={requestId})", null, null);
+                // The command may have triggered the domain reload that just took the endpoint down. The
+                // editor keeps the result on disk and serves it again once the reload is over.
+                continue;
             }
 
             ProjectCommandResultDto? result;

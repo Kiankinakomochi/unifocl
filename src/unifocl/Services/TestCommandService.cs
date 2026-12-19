@@ -59,7 +59,7 @@ internal sealed class TestCommandService
     {
         if (session.Mode != CliMode.Project || string.IsNullOrWhiteSpace(session.CurrentProjectPath))
         {
-            log("[yellow]test[/]: open a project first with /open");
+            log("[red]error[/]: test: open a project first with /open");
             return;
         }
 
@@ -248,7 +248,7 @@ internal sealed class TestCommandService
             var editorPath = ResolveEditorPath(projectPath, out var resolveError);
             if (editorPath is null)
             {
-                log($"[red]test[/]: {Markup.Escape(resolveError ?? "could not resolve Unity editor")}");
+                log($"[red]error[/]: test: {Markup.Escape(resolveError ?? "could not resolve Unity editor")}");
                 return;
             }
 
@@ -256,7 +256,7 @@ internal sealed class TestCommandService
 
             if (IsProjectLockHeld(projectPath))
             {
-                log($"[red]test[/]: {Markup.Escape(ProjectLockedMessage)}");
+                log($"[red]error[/]: test: {Markup.Escape(ProjectLockedMessage)}");
                 return;
             }
 
@@ -266,7 +266,7 @@ internal sealed class TestCommandService
 
         if (error is not null)
         {
-            log($"[red]test[/]: {Markup.Escape(error)}");
+            log($"[red]error[/]: test: {Markup.Escape(error)}");
             return;
         }
 
@@ -302,7 +302,7 @@ internal sealed class TestCommandService
             var editorPath = ResolveEditorPath(projectPath, out var resolveError);
             if (editorPath is null)
             {
-                log($"[red]test[/]: {Markup.Escape(resolveError ?? "could not resolve Unity editor")}");
+                log($"[red]error[/]: test: {Markup.Escape(resolveError ?? "could not resolve Unity editor")}");
                 return;
             }
 
@@ -310,7 +310,7 @@ internal sealed class TestCommandService
 
             if (IsProjectLockHeld(projectPath))
             {
-                log($"[red]test[/]: {Markup.Escape(ProjectLockedMessage)}");
+                log($"[red]error[/]: test: {Markup.Escape(ProjectLockedMessage)}");
                 return;
             }
 
@@ -320,13 +320,12 @@ internal sealed class TestCommandService
 
         if (outcome.Error is not null)
         {
-            log($"[red]test[/]: {Markup.Escape(outcome.Error)}");
+            log($"[red]error[/]: test: {Markup.Escape(outcome.Error)}");
             return;
         }
 
         var result = outcome.Result;
-        var statusColor = result.Failed == 0 ? "green" : "red";
-        log($"[{statusColor}]test[/]: {platformLabel} — total={result.Total} passed={result.Passed} failed={result.Failed} skipped={result.Skipped} ({result.DurationMs:0}ms)");
+        log(FormatRunSummary(platformLabel, result));
         log($"[grey]test[/]: artifacts: {Markup.Escape(result.ArtifactsPath)}");
 
         if (result.Failed > 0)
@@ -340,6 +339,16 @@ internal sealed class TestCommandService
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// Formats the run totals. The leading style is load-bearing: the agentic issue classifier skips
+    /// [green] lines and keys on a leading "error", and that decides the exec exit code.
+    /// </summary>
+    internal static string FormatRunSummary(string platformLabel, TestRunResult result)
+    {
+        var label = result.Failed == 0 ? "[green]test[/]" : "[red]error[/]: test";
+        return $"{label}: {platformLabel} — total={result.Total} passed={result.Passed} failed={result.Failed} skipped={result.Skipped} ({result.DurationMs:0}ms)";
     }
 
     // ── Flaky report ─────────────────────────────────────────────────────────

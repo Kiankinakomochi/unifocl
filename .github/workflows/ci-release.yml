@@ -215,7 +215,7 @@ jobs:
           set -euo pipefail
           version="$VERSION"
           dist=".artifacts/v${version}/dist"
-          mkdir -p "$dist" ".artifacts/v${version}/macos-arm64" ".artifacts/v${version}/win-x64"
+          mkdir -p "$dist" ".artifacts/v${version}/macos-arm64" ".artifacts/v${version}/win-x64" ".artifacts/v${version}/linux-x64"
 
           dotnet publish src/unifocl/unifocl.csproj \
             -c Release \
@@ -237,14 +237,26 @@ jobs:
             --disable-build-servers -v minimal \
             -o ".artifacts/v${version}/win-x64"
 
+          dotnet publish src/unifocl/unifocl.csproj \
+            -c Release \
+            -r linux-x64 \
+            --no-restore \
+            --self-contained true \
+            /p:PublishSingleFile=true \
+            /p:PublishTrimmed=false \
+            --disable-build-servers -v minimal \
+            -o ".artifacts/v${version}/linux-x64"
+
           tar -C ".artifacts/v${version}/macos-arm64" -czf "$dist/unifocl-${version}-macos-arm64.tar.gz" .
           (cd ".artifacts/v${version}/win-x64" && zip -qr "../../v${version}/dist/unifocl-${version}-win-x64.zip" .)
+          tar -C ".artifacts/v${version}/linux-x64" -czf "$dist/unifocl-${version}-linux-x64.tar.gz" .
           git archive --format=tar.gz --output "$dist/unifocl-${version}.tar.gz" HEAD
 
           (
             cd "$dist"
             sha256sum "unifocl-${version}-macos-arm64.tar.gz" \
                       "unifocl-${version}-win-x64.zip" \
+                      "unifocl-${version}-linux-x64.tar.gz" \
                       "unifocl-${version}.tar.gz" \
               > "unifocl-${version}-checksums.txt"
           )
@@ -256,6 +268,7 @@ jobs:
           subject-path: |
             .artifacts/v${{ steps.version.outputs.version }}/dist/unifocl-${{ steps.version.outputs.version }}-macos-arm64.tar.gz
             .artifacts/v${{ steps.version.outputs.version }}/dist/unifocl-${{ steps.version.outputs.version }}-win-x64.zip
+            .artifacts/v${{ steps.version.outputs.version }}/dist/unifocl-${{ steps.version.outputs.version }}-linux-x64.tar.gz
             .artifacts/v${{ steps.version.outputs.version }}/dist/unifocl-${{ steps.version.outputs.version }}.tar.gz
             .artifacts/v${{ steps.version.outputs.version }}/dist/unifocl-${{ steps.version.outputs.version }}-checksums.txt
 
@@ -310,6 +323,7 @@ jobs:
             --notes-file "$NOTES_FILE" \
             "${dist}/unifocl-${VERSION}-macos-arm64.tar.gz" \
             "${dist}/unifocl-${VERSION}-win-x64.zip" \
+            "${dist}/unifocl-${VERSION}-linux-x64.tar.gz" \
             "${dist}/unifocl-${VERSION}.tar.gz" \
             "${dist}/unifocl-${VERSION}-checksums.txt" \
             scripts/install.sh \

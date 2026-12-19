@@ -175,9 +175,22 @@ namespace UniFocl.EditorBridge
             });
         }
 
+        private const string BuildSettingsAssetPath = "ProjectSettings/EditorBuildSettings.asset";
+
         private static string ExecuteBuildScenesGet()
         {
-            var scenes = EditorBuildSettings.scenes
+            return JsonUtility.ToJson(new ProjectCommandResponse
+            {
+                ok = true,
+                message = "build scenes loaded",
+                kind = "build-scenes",
+                content = BuildScenesJson(EditorBuildSettings.scenes, prettyPrint: false)
+            });
+        }
+
+        private static string BuildScenesJson(IEnumerable<EditorBuildSettingsScene> scenes, bool prettyPrint)
+        {
+            var entries = scenes
                 .Select((scene, index) => new BuildSceneEntry
                 {
                     path = scene.path ?? string.Empty,
@@ -185,13 +198,7 @@ namespace UniFocl.EditorBridge
                     order = index
                 })
                 .ToArray();
-            return JsonUtility.ToJson(new ProjectCommandResponse
-            {
-                ok = true,
-                message = "build scenes loaded",
-                kind = "build-scenes",
-                content = JsonUtility.ToJson(new BuildScenesResponse { scenes = scenes })
-            });
+            return JsonUtility.ToJson(new BuildScenesResponse { scenes = entries }, prettyPrint);
         }
 
         private static string ExecuteBuildScenesSet(ProjectCommandRequest request)
@@ -239,6 +246,29 @@ namespace UniFocl.EditorBridge
                 }
 
                 updated.Add(new EditorBuildSettingsScene(path, scene.enabled));
+            }
+
+            if (request.intent?.flags is { dryRun: true })
+            {
+                return JsonUtility.ToJson(new ProjectCommandResponse
+                {
+                    ok = true,
+                    message = "dry-run preview",
+                    kind = "dry-run",
+                    content = DaemonDryRunDiffService.BuildJsonDiffPayload(
+                        "build scenes preview",
+                        BuildScenesJson(EditorBuildSettings.scenes, prettyPrint: true),
+                        BuildScenesJson(updated, prettyPrint: true))
+                });
+            }
+
+            if (!EnsureVcsWriteAccess(request, new[] { BuildSettingsAssetPath }, out var vcsError))
+            {
+                return JsonUtility.ToJson(new ProjectCommandResponse
+                {
+                    ok = false,
+                    message = vcsError ?? $"failed to acquire UVCS checkout for {BuildSettingsAssetPath}"
+                });
             }
 
             EditorBuildSettings.scenes = updated.ToArray();
