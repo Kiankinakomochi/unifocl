@@ -1,5 +1,27 @@
 # Changelog
 
+## 3.20.4 - 2026-12-19
+### Fixed
+- `/compile status` reports the last compile correctly after Unity reloads its scripts. It answered `succeeded: false` with empty times after every successful compile.
+- `/diag compile-errors` reports "compilation in progress" while a compile is running, instead of a false failure for assemblies that are still being built.
+- `/eval` in a GUI Editor no longer changes the project's compile state. A working snippet made `/compile status` report a broken project as compiled, and a broken snippet made `/compile status` and `/diag compile-errors` report a healthy project as failed. Run `/init` once to refresh the editor bridge.
+
+## 3.20.3 - 2026-12-19
+### Fixed
+- `/build run`, `/build exec` and Addressables builds that block the Editor for more than about 28 seconds no longer report a timeout while the build goes on and succeeds. The Editor now answers the request before it starts the build.
+
+## 3.20.2 - 2026-12-19
+### Fixed
+- `/build run` and `/build exec` no longer depend on an earlier project command having reached the editor. Sent first after the editor started or reloaded its scripts, a build could stay queued forever or crash the editor. Run `/init` once to refresh the editor bridge.
+
+## 3.20.1 - 2026-12-19
+### Fixed
+- `/build run`, `/build exec` and `/build addressables` no longer end with "Cannot see if a key has been pressed" when there is no interactive console (MCP, `exec --agentic`, redirected stdin). They wait for the build and return its result.
+- Without a console, the build monitor exits non-zero when the Editor stays unreachable for 30 seconds or loses track of the build, and says that the result is unknown.
+- Without a console, `/build logs` prints the last 200 log lines and returns instead of following the log.
+- Without a console, `/build scenes` reports that it needs an interactive terminal instead of failing with an unhandled error.
+- Without a console, `/build run` no longer reads stdin for the ADB deploy question, so an APK is not deployed without an answer.
+
 ## 3.20.0 - 2026-12-18
 ### Added
 - Releases include a self-contained Linux x64 build, and `scripts/install.sh` installs it to `~/.local/bin`.

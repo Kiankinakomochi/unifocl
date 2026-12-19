@@ -82,12 +82,31 @@ namespace UniFocl.EditorBridge
         private const string CompilePendingForceRecompileKey = "unifocl.compile.pendingForceRecompile";
         private const string CompilePendingStartedAtUtcKey = "unifocl.compile.pendingStartedAtUtc";
 
+        // Last finished compile as CompilationStatusResponse JSON. A successful compile reloads the
+        // domain, which would otherwise reset _compilationState to "not succeeded".
+        private const string CompileLastStatusKey = "unifocl.compile.lastStatus";
+
+        // Unity raises the same pipeline events when /eval builds its snippet in a GUI Editor. /eval sets
+        // SnippetCompileStarting, and the next pass is then left out of the project's compile state.
+        internal static bool SnippetCompileStarting;
+        private static bool _ignoreCurrentPass;
+
+        // Unity calls this on the main thread after every domain load, before any command can arrive.
+        // Every entry point then sees the id, including the mutation dispatcher, which bypasses ExecuteAsync.
+        [InitializeOnLoadMethod]
+        private static void CaptureUnityMainThreadId()
+        {
+            _unityMainThreadId = Environment.CurrentManagedThreadId;
+        }
+
         [InitializeOnLoadMethod]
         private static void InitializeCompilationTracking()
         {
             CompilationPipeline.compilationStarted += OnCompilationStarted;
             CompilationPipeline.assemblyCompilationFinished += OnAssemblyCompilationFinished;
             CompilationPipeline.compilationFinished += OnCompilationFinished;
+
+            RestoreCompilationState();
 
             // Best-effort: clear stale result files left by previous editor
             // sessions so the directory does not grow unbounded.
@@ -101,8 +120,38 @@ namespace UniFocl.EditorBridge
             }
         }
 
+        private static void RestoreCompilationState()
+        {
+            CompilationStatusResponse? last = null;
+            string saved = SessionState.GetString(CompileLastStatusKey, string.Empty);
+            if (!string.IsNullOrEmpty(saved))
+            {
+                last = JsonUtility.FromJson<CompilationStatusResponse>(saved);
+            }
+
+            lock (CompilationStateLock)
+            {
+                _compilationState = new CompilationRuntimeState
+                {
+                    running = false,
+                    // Without a saved pass (Editor start-up compiles before this code is loaded), ask Unity.
+                    succeeded = last?.succeeded ?? !EditorUtility.scriptCompilationFailed,
+                    errors = last?.errors ?? Array.Empty<string>(),
+                    startedAtUtc = last?.startedAtUtc ?? string.Empty,
+                    finishedAtUtc = last?.finishedAtUtc ?? string.Empty
+                };
+            }
+        }
+
         private static void OnCompilationStarted(object obj)
         {
+            _ignoreCurrentPass = SnippetCompileStarting;
+            SnippetCompileStarting = false;
+            if (_ignoreCurrentPass)
+            {
+                return;
+            }
+
             _pendingErrors.Clear();
             _pendingWarnings.Clear();
 
@@ -124,6 +173,11 @@ namespace UniFocl.EditorBridge
 
         private static void OnAssemblyCompilationFinished(string assemblyPath, CompilerMessage[] messages)
         {
+            if (_ignoreCurrentPass)
+            {
+                return;
+            }
+
             string assemblyName = string.IsNullOrEmpty(assemblyPath)
                 ? string.Empty
                 : Path.GetFileName(assemblyPath);
@@ -175,6 +229,12 @@ namespace UniFocl.EditorBridge
 
         private static void OnCompilationFinished(object obj)
         {
+            if (_ignoreCurrentPass)
+            {
+                _ignoreCurrentPass = false;
+                return;
+            }
+
             string finishedAtUtc = DateTime.UtcNow.ToString("O");
             string startedAtUtc = SessionState.GetString(CompilePendingStartedAtUtcKey, string.Empty);
             bool succeeded = _pendingErrors.Count == 0;
@@ -190,6 +250,8 @@ namespace UniFocl.EditorBridge
                     finishedAtUtc = finishedAtUtc
                 };
             }
+
+            SessionState.SetString(CompileLastStatusKey, GetCompilationStatusPayload());
 
             string pendingRequestId = SessionState.GetString(CompilePendingRequestIdKey, string.Empty);
             if (!string.IsNullOrEmpty(pendingRequestId)
@@ -349,11 +411,6 @@ namespace UniFocl.EditorBridge
 
         private static Task<string> ExecuteAsync(string payload, bool durableDispatch)
         {
-            if (_unityMainThreadId == 0)
-            {
-                _unityMainThreadId = Environment.CurrentManagedThreadId;
-            }
-
             DaemonMutationCommandDispatcher.Initialize();
 
             ProjectCommandRequest? request;

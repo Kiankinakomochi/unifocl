@@ -289,6 +289,7 @@ namespace UniFocl.EditorBridge
                 builder.buildFinished += (_, msgs) => done.TrySetResult(msgs);
 #pragma warning restore CS0618
 
+                DaemonProjectService.SnippetCompileStarting = true;
                 if (!builder.Build())
                     return "AssemblyBuilder failed to start — is the editor compiling?";
 
@@ -311,6 +312,10 @@ namespace UniFocl.EditorBridge
             catch (Exception ex)
             {
                 return $"AssemblyBuilder error: {ex.Message}";
+            }
+            finally
+            {
+                DaemonProjectService.SnippetCompileStarting = false;
             }
         }
 

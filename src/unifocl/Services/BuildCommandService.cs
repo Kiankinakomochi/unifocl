@@ -7,6 +7,7 @@ using Spectre.Console;
 internal sealed class BuildCommandService
 {
     private static readonly TimeSpan BuildMonitorPeriodicRenderInterval = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan BuildMonitorUnreachableTimeout = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan UnityHubInstallTimeout = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan AdbInstallTimeout = TimeSpan.FromMinutes(2);
     private const string BuildSettingsAssetPath = "ProjectSettings/EditorBuildSettings.asset";
@@ -293,6 +294,12 @@ internal sealed class BuildCommandService
         if (tokens.Count != 2)
         {
             log("[red]error[/]: usage: /build scenes  (interactive)  or  /build scenes set <json-array>");
+            return;
+        }
+
+        if (!CliConsoleInput.CanReadKeys || !AnsiConsole.Profile.Capabilities.Interactive)
+        {
+            log("[red]error[/]: /build scenes opens a scene picker and needs an interactive terminal");
             return;
         }
 
@@ -948,6 +955,12 @@ internal sealed class BuildCommandService
             return;
         }
 
+        if (!CliConsoleInput.CanReadKeys)
+        {
+            BuildLogTailService.WriteSnapshot(status.LogPath!, "Build Logs", log);
+            return;
+        }
+
         BuildLogTailService.RunInteractive(status.LogPath!, "Build Logs");
     }
 
@@ -960,6 +973,18 @@ internal sealed class BuildCommandService
     {
         if (DaemonControlService.GetPort(session) is not int port)
         {
+            return;
+        }
+
+        if (!CliConsoleInput.CanReadKeys)
+        {
+            var finishedStatus = await WaitForBuildWithoutConsoleAsync(port, BuildMonitorUnreachableTimeout, log);
+            session.ContextMode = CliContextMode.Project;
+            if (finishedStatus is not null)
+            {
+                ReportBuildResult(finishedStatus, promptDeploy, log);
+            }
+
             return;
         }
 
@@ -997,7 +1022,7 @@ internal sealed class BuildCommandService
                     }
                 }
 
-                if (DateTime.UtcNow - unreachableSinceUtc.Value > TimeSpan.FromSeconds(30))
+                if (DateTime.UtcNow - unreachableSinceUtc.Value > BuildMonitorUnreachableTimeout)
                 {
                     log("[yellow]build[/]: daemon remained unreachable for 30s; leaving build monitor");
                     session.ContextMode = CliContextMode.Project;
@@ -1111,6 +1136,57 @@ internal sealed class BuildCommandService
             return;
         }
 
+        ReportBuildResult(finalStatus, promptDeploy, log);
+    }
+
+    /// <summary>
+    /// Polls the Editor until the build finishes, without reading keys or drawing the live monitor. Returns null,
+    /// after logging an error, when the outcome cannot be known.
+    /// </summary>
+    internal async Task<BuildStatusDto?> WaitForBuildWithoutConsoleAsync(
+        int port,
+        TimeSpan unreachableTimeout,
+        Action<string> log)
+    {
+        DateTime? unreachableSinceUtc = null;
+        while (true)
+        {
+            var status = await _daemonClient.GetBuildStatusAsync(port);
+            if (status is null)
+            {
+                unreachableSinceUtc ??= DateTime.UtcNow;
+                if (DateTime.UtcNow - unreachableSinceUtc.Value > unreachableTimeout)
+                {
+                    log($"[red]error[/]: build monitor: Editor unreachable for {(int)unreachableTimeout.TotalSeconds}s; "
+                        + "the result is unknown and the build may still be running. "
+                        + "Check /build logs or /build report before starting another build");
+                    return null;
+                }
+            }
+            else
+            {
+                unreachableSinceUtc = null;
+                if (!status.Running)
+                {
+                    // Every queued build has a start time. A status without one means a script reload reset the
+                    // Editor's build state, so its success flag says nothing about this build.
+                    if (!string.IsNullOrWhiteSpace(status.StartedAtUtc))
+                    {
+                        return status;
+                    }
+
+                    log("[red]error[/]: build monitor: the Editor reset its build state before reporting a result, "
+                        + "so the result is unknown. Check /build report before starting another build");
+                    return null;
+                }
+            }
+
+            await Task.Delay(500);
+        }
+    }
+
+    private static void ReportBuildResult(BuildStatusDto finalStatus, bool promptDeploy, Action<string> log)
+    {
         var icon = finalStatus.Success ? "[green]success[/]" : "[red]failed[/]";
         log($"[grey]build[/]: status {icon} - {Markup.Escape(finalStatus.Message ?? string.Empty)}");
         if (!string.IsNullOrWhiteSpace(finalStatus.OutputPath))
@@ -1133,6 +1209,12 @@ internal sealed class BuildCommandService
 
         if (!finalStatus.OutputPath.EndsWith(".apk", StringComparison.OrdinalIgnoreCase))
         {
+            return;
+        }
+
+        if (!CliConsoleInput.CanReadKeys)
+        {
+            log("[grey]build[/]: no interactive terminal, so the APK was not deployed to a connected ADB device");
             return;
         }
 
@@ -1184,9 +1266,9 @@ internal sealed class BuildCommandService
             BuildLogTailService.ShowSnapshotAndWait(
                 beforeCancel.LogPath,
                 "Cancelled Build Log",
-                promptReturnKey && !Console.IsInputRedirected);
+                promptReturnKey && CliConsoleInput.CanReadKeys);
         }
-        else if (promptReturnKey && !Console.IsInputRedirected)
+        else if (promptReturnKey && CliConsoleInput.CanReadKeys)
         {
             AnsiConsole.MarkupLine("[grey]build[/]: cancelled. Press any key to return to project mode.");
             _ = Console.ReadKey(intercept: true);
