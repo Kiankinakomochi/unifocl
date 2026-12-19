@@ -82,6 +82,10 @@ namespace UniFocl.EditorBridge
         private const string CompilePendingForceRecompileKey = "unifocl.compile.pendingForceRecompile";
         private const string CompilePendingStartedAtUtcKey = "unifocl.compile.pendingStartedAtUtc";
 
+        // Last finished compile as CompilationStatusResponse JSON. A successful compile reloads the
+        // domain, which would otherwise reset _compilationState to "not succeeded".
+        private const string CompileLastStatusKey = "unifocl.compile.lastStatus";
+
         // Unity calls this on the main thread after every domain load, before any command can arrive.
         // Every entry point then sees the id, including the mutation dispatcher, which bypasses ExecuteAsync.
         [InitializeOnLoadMethod]
@@ -97,6 +101,8 @@ namespace UniFocl.EditorBridge
             CompilationPipeline.assemblyCompilationFinished += OnAssemblyCompilationFinished;
             CompilationPipeline.compilationFinished += OnCompilationFinished;
 
+            RestoreCompilationState();
+
             // Best-effort: clear stale result files left by previous editor
             // sessions so the directory does not grow unbounded.
             try
@@ -106,6 +112,29 @@ namespace UniFocl.EditorBridge
             catch
             {
                 // never fatal during init
+            }
+        }
+
+        private static void RestoreCompilationState()
+        {
+            CompilationStatusResponse? last = null;
+            string saved = SessionState.GetString(CompileLastStatusKey, string.Empty);
+            if (!string.IsNullOrEmpty(saved))
+            {
+                last = JsonUtility.FromJson<CompilationStatusResponse>(saved);
+            }
+
+            lock (CompilationStateLock)
+            {
+                _compilationState = new CompilationRuntimeState
+                {
+                    running = false,
+                    // Without a saved pass (Editor start-up compiles before this code is loaded), ask Unity.
+                    succeeded = last?.succeeded ?? !EditorUtility.scriptCompilationFailed,
+                    errors = last?.errors ?? Array.Empty<string>(),
+                    startedAtUtc = last?.startedAtUtc ?? string.Empty,
+                    finishedAtUtc = last?.finishedAtUtc ?? string.Empty
+                };
             }
         }
 
@@ -198,6 +227,8 @@ namespace UniFocl.EditorBridge
                     finishedAtUtc = finishedAtUtc
                 };
             }
+
+            SessionState.SetString(CompileLastStatusKey, GetCompilationStatusPayload());
 
             string pendingRequestId = SessionState.GetString(CompilePendingRequestIdKey, string.Empty);
             if (!string.IsNullOrEmpty(pendingRequestId)
