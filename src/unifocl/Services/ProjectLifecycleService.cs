@@ -1678,15 +1678,15 @@ internal sealed partial class ProjectLifecycleService
         public bool? GitignoreAutoIgnore { get; set; }
     }
 
-    private sealed record PlatformUpdateSpec(
+    internal sealed record PlatformUpdateSpec(
         string Label,
         string AssetSuffix,
         string ExecutableName,
         ReleaseArchiveType ArchiveType);
 
-    private sealed record ReleaseInfo(string TagName, List<ReleaseAsset> Assets);
+    internal sealed record ReleaseInfo(string TagName, List<ReleaseAsset> Assets);
 
-    private sealed record ReleaseAsset(string Name, string DownloadUrl);
+    internal sealed record ReleaseAsset(string Name, string DownloadUrl);
 
     private sealed record TextFetchResult(bool Ok, string Error, string? Content)
     {
@@ -1727,7 +1727,7 @@ internal sealed partial class ProjectLifecycleService
             => new(false, string.IsNullOrWhiteSpace(error) ? "unknown error" : error, null);
     }
 
-    private enum ReleaseArchiveType
+    internal enum ReleaseArchiveType
     {
         Zip,
         TarGz

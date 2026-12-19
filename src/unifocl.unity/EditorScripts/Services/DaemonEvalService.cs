@@ -329,7 +329,7 @@ namespace UniFocl.EditorBridge
                 sb.Append("exec ").Append(Quote(cscPath!));
                 sb.Append(" -target:library");
                 sb.Append(" -out:").Append(Quote(Path.GetFullPath(dllPath)));
-                sb.Append(" -nologo -nowarn:CS0162,CS1998");
+                sb.Append(" -nologo -preferreduilang:en-US -nowarn:CS0162,CS1998");
                 foreach (var r in refs)
                     sb.Append(" -reference:").Append(Quote(r));
                 sb.Append(' ').Append(Quote(Path.GetFullPath(srcPath)));
@@ -374,20 +374,44 @@ namespace UniFocl.EditorBridge
 
         private static (string? dotnet, string? csc) ResolveBundledCompiler()
         {
-            var contentsPath = EditorApplication.applicationContentsPath; // .../Unity.app/Contents
-            var scriptingRoot = Path.Combine(contentsPath, "Resources", "Scripting");
+            var contentsPath = EditorApplication.applicationContentsPath;
+            return FindBundledCompiler(Path.Combine(contentsPath, "Resources", "Scripting")) // macOS
+                ?? FindBundledCompiler(contentsPath) // Linux and Windows
+                ?? (null, null);
+        }
 
-            var dotnet = Path.Combine(scriptingRoot, "NetCoreRuntime", "dotnet");
-            var csc = Path.Combine(scriptingRoot, "DotNetSdkRoslyn", "csc.dll");
+        private static (string? dotnet, string? csc)? FindBundledCompiler(string scriptingRoot)
+        {
+            var runtimeDotnet = FindDotnet(Path.Combine(scriptingRoot, "NetCoreRuntime"));
+            var standaloneCsc = Path.Combine(scriptingRoot, "DotNetSdkRoslyn", "csc.dll");
+            if (runtimeDotnet != null && File.Exists(standaloneCsc))
+                return (runtimeDotnet, standaloneCsc);
 
-            // Windows: dotnet.exe
-            if (!File.Exists(dotnet) && File.Exists(dotnet + ".exe"))
-                dotnet += ".exe";
+            // Newer editors bundle a full SDK instead; its csc needs the runtime that ships with it.
+            var sdkRoot = Path.Combine(scriptingRoot, "DotNetSdk");
+            var sdkDotnet = FindDotnet(sdkRoot);
+            var sdkVersions = Path.Combine(sdkRoot, "sdk");
+            if (sdkDotnet == null || !Directory.Exists(sdkVersions))
+                return null;
 
-            if (File.Exists(dotnet) && File.Exists(csc))
-                return (dotnet, csc);
+            foreach (var versionDirectory in Directory.GetDirectories(sdkVersions))
+            {
+                var sdkCsc = Path.Combine(versionDirectory, "Roslyn", "bincore", "csc.dll");
+                if (File.Exists(sdkCsc))
+                    return (sdkDotnet, sdkCsc);
+            }
 
-            return (null, null);
+            return null;
+        }
+
+        private static string? FindDotnet(string directory)
+        {
+            var unixPath = Path.Combine(directory, "dotnet");
+            if (File.Exists(unixPath))
+                return unixPath;
+
+            var windowsPath = unixPath + ".exe";
+            return File.Exists(windowsPath) ? windowsPath : null;
         }
 
         private static string Quote(string path)
