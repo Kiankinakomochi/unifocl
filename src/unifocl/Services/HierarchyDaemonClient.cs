@@ -121,6 +121,14 @@ internal sealed class HierarchyDaemonClient
 
     public async Task<ProjectCommandResponseDto> ExecuteProjectCommandAsync(int port, ProjectCommandRequestDto request, Action<string>? onStatus = null)
     {
+        var response = await DispatchProjectCommandAsync(port, request, onStatus);
+        return PlaymodeTransitionWaiter.Handles(request.Action)
+            ? await new PlaymodeTransitionWaiter(() => GetPlaymodeStateAsync(port)).CompleteAsync(request.Action, response, onStatus)
+            : response;
+    }
+
+    private static async Task<ProjectCommandResponseDto> DispatchProjectCommandAsync(int port, ProjectCommandRequestDto request, Action<string>? onStatus)
+    {
         request = MutationIntentFactory.EnsureProjectIntent(request);
         var requestId = string.IsNullOrWhiteSpace(request.RequestId) ? Guid.NewGuid().ToString("N") : request.RequestId!;
         var requestWithId = request with { RequestId = requestId };
@@ -236,6 +244,24 @@ internal sealed class HierarchyDaemonClient
             return JsonSerializer.Deserialize<CompileStatusDto>(payload, JsonOptions);
         }
         catch
+        {
+            return null;
+        }
+    }
+
+    private static async Task<PlaymodeStateDto?> GetPlaymodeStateAsync(int port)
+    {
+        var payload = await SendGetAsync($"http://127.0.0.1:{port}/playmode/state", BuildStatusTimeout);
+        if (string.IsNullOrWhiteSpace(payload))
+        {
+            return null;
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize<PlaymodeStateDto>(payload, JsonOptions);
+        }
+        catch (JsonException)
         {
             return null;
         }

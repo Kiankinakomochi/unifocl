@@ -57,6 +57,14 @@ internal sealed record CompileStatusDto(
     string? StartedAtUtc,
     string? FinishedAtUtc);
 
+/// <summary>The Editor's Play Mode state: <c>Changing</c> while it is entering or leaving Play Mode.</summary>
+internal sealed record PlaymodeStateDto(
+    bool IsPlaying,
+    bool Changing,
+    bool IsCompiling,
+    bool CompileFailed,
+    string[]? CompileErrors);
+
 internal sealed record CompileRequestExtrasDto(
     string RequestId,
     bool Tracked,

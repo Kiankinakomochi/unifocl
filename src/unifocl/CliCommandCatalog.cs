@@ -196,8 +196,8 @@ internal static class CliCommandCatalog
 
             // ── playmode ─────────────────────────────────────────────────
             new("/playmode <start|stop|pause|resume|step>", "Control Unity Editor Play Mode", "/playmode", "playmode"),
-            new("/playmode start", "Enter Play Mode", "/playmode start", "playmode"),
-            new("/playmode stop", "Exit Play Mode and restore edit-time state", "/playmode stop", "playmode"),
+            new("/playmode start", "Enter Play Mode and wait until the Editor is in it", "/playmode start", "playmode"),
+            new("/playmode stop", "Exit Play Mode, restore edit-time state and wait until the Editor is back in Edit Mode", "/playmode stop", "playmode"),
             new("/playmode pause", "Pause the active Play Mode session", "/playmode pause", "playmode"),
             new("/playmode resume", "Resume a paused Play Mode session", "/playmode resume", "playmode"),
             new("/playmode step", "Advance the game by exactly one frame (must be paused)", "/playmode step", "playmode"),
@@ -433,8 +433,8 @@ internal static class CliCommandCatalog
             new("console clear", "Clear the Unity console log", "console clear", "console"),
 
             // ── playmode ─────────────────────────────────────────────────
-            new("playmode start", "Enter Play Mode", "playmode start", "playmode"),
-            new("playmode stop", "Exit Play Mode and restore edit-time state", "playmode stop", "playmode"),
+            new("playmode start", "Enter Play Mode and wait until the Editor is in it", "playmode start", "playmode"),
+            new("playmode stop", "Exit Play Mode, restore edit-time state and wait until the Editor is back in Edit Mode", "playmode stop", "playmode"),
             new("playmode pause", "Pause the active Play Mode session", "playmode pause", "playmode"),
             new("playmode resume", "Resume a paused Play Mode session", "playmode resume", "playmode"),
             new("playmode step", "Advance the game by exactly one frame (must be paused)", "playmode step", "playmode"),
