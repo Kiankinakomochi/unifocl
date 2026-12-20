@@ -6,7 +6,9 @@ using System.Text.Json;
 internal sealed class EditorDependencyInitializerService
 {
     private const string EmbeddedPackageName = "com.unifocl.cli";
-    private const string EmbeddedPackageFolder = "daemon-package";
+    // v3 keeps its payload in "daemon-package" and copies whatever is in there into projects, so v4 files
+    // must not land in that folder.
+    private const string EmbeddedPackageFolder = "daemon-package-v4";
     private const string ExcludeEntry = "Packages/com.unifocl.cli/";
     private const string DaemonSourceResource = "Payload/EditorScripts/CLIDaemon.cs";
     private const string DaemonRuntimeModelsResource = "Payload/EditorScripts/Models/DaemonBridgeModels.cs";
@@ -366,6 +368,8 @@ internal sealed class EditorDependencyInitializerService
             }
 
             CopyDirectory(sourcePath, targetPath);
+            RemoveStaleScripts(targetPath, Directory.GetFiles(sourcePath, "*", SearchOption.AllDirectories)
+                .Select(file => Path.GetRelativePath(sourcePath, file)));
             return OperationResult.Success();
         }
         catch (Exception ex)
@@ -557,12 +561,19 @@ internal sealed class EditorDependencyInitializerService
                 }
                 """;
 
-            File.WriteAllText(Path.Combine(payloadPath, "package.json"), packageJson + Environment.NewLine, Encoding.UTF8);
-            File.WriteAllText(Path.Combine(payloadPath, "Editor", "UniFocl.EditorBridge.asmdef"), asmdef + Environment.NewLine, Encoding.UTF8);
-            File.WriteAllText(Path.Combine(payloadPath, "Editor", "TestRunner", "UniFocl.EditorBridge.TestRunner.asmdef"), testRunnerAsmdef + Environment.NewLine, Encoding.UTF8);
-            File.WriteAllText(Path.Combine(payloadPath, "Editor", "ProBuilder", "UniFocl.EditorBridge.ProBuilder.asmdef"), proBuilderAsmdef + Environment.NewLine, Encoding.UTF8);
-            File.WriteAllText(Path.Combine(payloadPath, "Editor", "Pipeline", "UniFocl.EditorBridge.Pipeline.asmdef"), pipelineAsmdef + Environment.NewLine, Encoding.UTF8);
-            File.WriteAllText(Path.Combine(payloadPath, "Runtime", "UniFocl.Runtime.asmdef"), runtimeAsmdef + Environment.NewLine, Encoding.UTF8);
+            var generatedFiles = new (string RelativePath, string Content)[]
+            {
+                ("package.json", packageJson),
+                (Path.Combine("Editor", "UniFocl.EditorBridge.asmdef"), asmdef),
+                (Path.Combine("Editor", "TestRunner", "UniFocl.EditorBridge.TestRunner.asmdef"), testRunnerAsmdef),
+                (Path.Combine("Editor", "ProBuilder", "UniFocl.EditorBridge.ProBuilder.asmdef"), proBuilderAsmdef),
+                (Path.Combine("Editor", "Pipeline", "UniFocl.EditorBridge.Pipeline.asmdef"), pipelineAsmdef),
+                (Path.Combine("Runtime", "UniFocl.Runtime.asmdef"), runtimeAsmdef),
+            };
+            foreach (var file in generatedFiles)
+            {
+                File.WriteAllText(Path.Combine(payloadPath, file.RelativePath), file.Content + Environment.NewLine, Encoding.UTF8);
+            }
 
             var resourceToTarget = new (string Resource, string RelativePath)[]
             {
@@ -669,6 +680,9 @@ internal sealed class EditorDependencyInitializerService
                 Directory.CreateDirectory(Path.GetDirectoryName(targetPath)!);
                 File.WriteAllText(targetPath, source, Encoding.UTF8);
             }
+
+            RemoveStaleScripts(payloadPath, generatedFiles.Select(file => file.RelativePath)
+                .Concat(resourceToTarget.Select(item => item.RelativePath)));
 
             return OperationResult.Success();
         }
@@ -825,6 +839,43 @@ internal sealed class EditorDependencyInitializerService
             var destination = Path.Combine(targetPath, relative);
             Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
             File.Copy(file, destination, overwrite: true);
+        }
+    }
+
+    /// <summary>
+    /// Deletes the scripts and assembly definitions under <paramref name="packagePath"/> that are not in
+    /// <paramref name="currentFiles"/>. Unity compiles every script in the package, so one left by another
+    /// unifocl version can break the build.
+    /// </summary>
+    /// <remarks>Links are not followed: a package linked to a source checkout must not lose files there.</remarks>
+    internal static void RemoveStaleScripts(string packagePath, IEnumerable<string> currentFiles)
+    {
+        if (new DirectoryInfo(packagePath).LinkTarget is not null)
+        {
+            return;
+        }
+
+        var current = currentFiles.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var options = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint };
+        foreach (var file in Directory.GetFiles(packagePath, "*", options))
+        {
+            if (Path.GetExtension(file).ToLowerInvariant() is not (".cs" or ".asmdef")
+                || current.Contains(Path.GetRelativePath(packagePath, file)))
+            {
+                continue;
+            }
+
+            File.Delete(file);
+            File.Delete(file + ".meta");
+
+            // Unity warns about the .meta of a folder that is gone, so an emptied folder takes it along.
+            var folder = Path.GetDirectoryName(file)!;
+            while (!folder.Equals(packagePath, StringComparison.Ordinal) && !Directory.EnumerateFileSystemEntries(folder).Any())
+            {
+                Directory.Delete(folder);
+                File.Delete(folder + ".meta");
+                folder = Path.GetDirectoryName(folder)!;
+            }
         }
     }
 

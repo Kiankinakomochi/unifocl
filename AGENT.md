@@ -377,7 +377,7 @@ scripts/run-testcases.sh tests/suite-my-feature.json --project /path/to/project 
 
 ## 1) Home-directory write blocked (`workspace-write` scope)
 
-- **Failure:** `/init` smoke test can fail when writing global payload to `~/.unifocl/daemon-package` with access denied.
+- **Failure:** `/init` smoke test can fail when writing global payload to `~/.unifocl/daemon-package-v4` with access denied.
 - **Cause:** sandbox writes are limited to workspace + configured writable roots.
 - **Required handling:**
   - Support override env var: `UNIFOCL_GLOBAL_PAYLOAD_ROOT`.

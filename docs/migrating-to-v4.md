@@ -23,6 +23,10 @@ If your project is on an older Unity version, stay on unifocl v3.
 5. Commit the change to `Packages/manifest.json` and `Packages/packages-lock.json`.
 6. Run `/open <project>`, then `/status`.
 
+### Going back to v3
+
+v3 does not remove files that only v4 installs, and they can break the build. Close the Editor, delete `Packages/com.unifocl.cli`, then run `/init` with v3. You can also remove `com.unity.pipeline` from `Packages/manifest.json`.
+
 ## What changed
 
 ### Opening and closing
