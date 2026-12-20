@@ -848,7 +848,7 @@ These commands manage your session, project loading, and configuration. In the i
 | `/time scale <float>` |  | Set `Time.timeScale` to speed up or slow down execution (e.g., `0.1` for slow motion, `2.0` for fast-forward). (SafeWrite) |
 | `/eval '<code>' [--declarations '<decl>'] [--timeout <ms>] [--dry-run]` | `/ev` | Evaluate a C# statement body in the Unity Editor context — snippet is taken verbatim (quotes/spaces safe); a bare expression is auto-returned (PrivilegedExec). |
 | `/validate <sub>` | `/val` | Run project validation checks (`scene-list`, `missing-scripts`, `packages`, `build-settings`, `asmdef`, `asset-refs`, `addressables`, `scripts`, `all`). |
-| `/test <sub>` |  | Run Unity tests (`list`, `run editmode`, `run playmode`, `flaky-report`), in the attached Editor or as a subprocess. |
+| `/test <sub>` |  | Run Unity tests (`list`, `run editmode`, `run playmode`, `flaky-report`), in the attached Editor or through `unity test`. |
 | `/diag <sub>` |  | Run project diagnostics (`script-defines`, `compile-errors`, `assembly-graph`, `scene-deps`, `prefab-deps`, `asset-size`, `import-hotspots`, `all`). All ops are read-only and require the daemon. See [`project-diagnostics.md`](project-diagnostics.md). |
 | `/playmode <start\|stop\|pause\|resume\|step>` |  | Control Unity Editor Play Mode. |
 | `/playmode start` |  | Enter Play Mode. (PrivilegedExec) |
@@ -967,9 +967,9 @@ Interact directly with the active environment. Mutating operations run in the at
 | `addressable bulk add --folder <path> --group <name> [--type <T>]` |  | Add all matching assets in a folder to a group in one operation. |
 | `addressable bulk label --folder <path> --label <name> [--type <T>] [--remove]` |  | Add/remove labels for matching folder assets in one operation. |
 | `addressable analyze [--duplicate]` |  | Output structured Addressables analysis or duplicate dependency report. |
-| `test list` |  | List all available edit-mode tests (name + assembly). Uses the attached editor when open, otherwise a Unity subprocess. |
-| `test run editmode [--timeout <s>]` |  | Run all EditMode tests; uses the attached editor when open, otherwise a Unity subprocess. Returns structured JSON results. Default timeout 600s. |
-| `test run playmode [--timeout <s>]` |  | Run all PlayMode tests via Unity subprocess. May trigger player build. Default timeout 1800s. |
+| `test list` |  | List all available edit-mode tests (name + assembly). Uses the attached editor when open, otherwise opens a batchmode Editor for the listing and closes it again. |
+| `test run editmode [--timeout <s>]` |  | Run all EditMode tests; uses the attached editor when open, otherwise `unity test`. Returns structured JSON results. Default timeout 600s. |
+| `test run playmode [--timeout <s>]` |  | Run all PlayMode tests with `unity test`. May trigger player build. Default timeout 1800s. |
 | `diag script-defines` |  | Show scripting define symbols per build target group in project mode. |
 | `diag compile-errors` |  | Show compiler messages from last compilation pass in project mode. |
 | `diag assembly-graph` |  | Show asmdef-level assembly dependency graph in project mode. |
@@ -1471,7 +1471,7 @@ Full reference: [`validate-build-workflow.md`](validate-build-workflow.md)
 
 ## 14. Test Orchestration
 
-The `test` commands run Unity's built-in test runner as a **direct subprocess** — no daemon, no running editor required. This makes them safe to call from CI, parallel agent sessions, or any headless environment.
+The `test` commands run Unity's built-in test runner, in the attached Editor or through the official Unity CLI — no running editor required. This makes them usable from CI or any headless environment.
 
 ```
 /test list
@@ -1507,7 +1507,7 @@ Results come from the NUnit v3 XML file Unity writes to `Logs/unifocl-test/`. If
 **Agentic usage:**
 
 ```sh
-# List tests (no project open required)
+# List tests (opens and closes a batchmode Editor if none is open)
 unifocl exec "test list" --agentic --format json --project ./my-project
 
 # Run EditMode suite
@@ -1519,9 +1519,9 @@ unifocl exec "test run playmode --timeout 3600" --agentic --format json --projec
 
 ExecV2 operations: `test.list` (`SafeRead`), `test.run` (`PrivilegedExec` — requires approval on first call), `test.flaky-report` (`SafeRead`).
 
-**Execution paths:** with a project open, EditMode tests run **inside the attached editor** via `TestRunnerApi` — no second Unity, no lock conflict (requires `com.unity.test-framework`). With nothing attached, tests run as a Unity subprocess.
+**Execution paths:** with a project open, EditMode tests run **inside the attached editor** via `TestRunnerApi` — no second Unity, no lock conflict (requires `com.unity.test-framework`). With nothing attached, the official Unity CLI runs them (`unity test`). `test list` then opens a batchmode Editor through the Unity CLI and closes it afterwards, so it needs a project set up with `/init`.
 
-**Unity project lock:** the subprocess path launches its own Unity, and Unity refuses to open a project that is already open. This affects PlayMode always, and EditMode only when no daemon is attached. Quit the editor first (in host mode `/close` is enough; in bridge mode it is not — it leaves your GUI editor running), or target a separate clone or git worktree. unifocl detects a held lock up front and fails with a resolution hint instead of running.
+**Unity project lock:** `unity test` starts its own Unity, and Unity refuses to open a project that is already open. This affects PlayMode always, and EditMode only when no daemon is attached. Quit the editor first (in host mode `/close` is enough; in bridge mode it is not — it leaves your GUI editor running), or target a separate clone or git worktree. unifocl detects a held lock up front and fails with a resolution hint instead of running.
 
 Full reference: [`test-orchestration.md`](test-orchestration.md)
 
@@ -2465,12 +2465,10 @@ Unity's [Terms of Service](https://unity.com/legal/terms-of-service), as updated
 - **Section 26** defines that term and names the Unity command line interface as an approved interface. It says that "agents and other automated callers that you operate are authorized for access through the Unity command line interface".
 - **Section 17.2(gg)** separately restricts plugins and third-party integrations that Unity has not authorized in writing.
 
-v4 was built around Section 26: unifocl starts, finds, drives and closes the Editor through the Unity CLI.
+v4 was built around Section 26: unifocl starts, finds, drives and closes the Editor through the Unity CLI. That includes two features that used to start other Unity programs:
 
-Some features still start other Unity programs directly:
-
-- **Subprocess test runs** (`/test`, always for PlayMode, and for EditMode when no Editor is attached) start the Unity Editor executable themselves.
-- **Installing a missing build module** runs Unity Hub.
+- **Test runs without an attached Editor** (`/test run`, always for PlayMode) use `unity test`. `/test list` opens a batchmode Editor with `unity open`.
+- **Installing a missing build module** uses `unity install-modules` instead of Unity Hub. unifocl never accepts a license for you: if a module needs one, the install stops and shows the command to run yourself.
 
 unifocl is not affiliated with or endorsed by Unity, and Unity has not reviewed or authorized it. This section is a summary, not legal advice. Read the terms and decide whether your use complies.
 
@@ -3166,7 +3164,7 @@ All runtime operations sprints are now delivered:
 unifocl runs Unity's built-in test runner one of two ways, chosen automatically:
 
 - **In the attached editor** when a project is open — EditMode only, no second Unity, no lock conflict.
-- **As a direct subprocess** when nothing is attached — EditMode and PlayMode, suitable for CI or any headless environment.
+- **Through the official Unity CLI** (`unity test`) when nothing is attached — EditMode and PlayMode, suitable for CI or any headless environment.
 
 Both produce the same NUnit v3 XML and the same structured output. See [Execution Model](#execution-model).
 
@@ -3192,9 +3190,8 @@ unifocl exec "test list" --agentic --format json --project <path>
 ]
 ```
 
-- Assembly is derived from the first segment of the fully-qualified test name.
-- Unity log noise (initialization lines, warnings) is filtered from the output.
-- Uses `-testPlatform EditMode -listTests` internally. PlayMode test listing is not supported by Unity's CLI.
+- Names and assemblies come from the Test Framework's test tree inside an Editor. PlayMode tests are not listed.
+- With no Editor open, unifocl opens the project in a batchmode Editor, lists the tests and closes that Editor again. See [Listing with the Editor closed](#listing-with-the-editor-closed).
 
 ---
 
@@ -3212,7 +3209,7 @@ unifocl exec "test run editmode --timeout 300" --agentic --format json --project
 
 | Flag | Default | Description |
 | --- | --- | --- |
-| `--timeout <seconds>` | `600` | Hard kill timeout. The Unity subprocess is killed (entire process tree) when exceeded. |
+| `--timeout <seconds>` | `600` | Hard kill timeout. The Unity CLI stops the Editor when it is exceeded, which can take about 15 more seconds. |
 
 **Output:**
 
@@ -3300,7 +3297,7 @@ There are two execution paths. unifocl picks one automatically by checking wheth
 | Situation | Path |
 | --- | --- |
 | A project is open (`/open`, either mode) | **In-editor** — EditMode only |
-| No Editor attached | **Subprocess** — EditMode and PlayMode |
+| No Editor attached | **`unity test`** — EditMode and PlayMode |
 
 Both write the same NUnit v3 XML to the same location, so the output contract is identical either way.
 
@@ -3314,27 +3311,29 @@ EditMode tests run inside the editor that already holds the project, via the Tes
 
 Results travel through disk rather than the response body because a test run can trigger a domain reload, which interrupts the in-flight command and drops every in-memory continuation — the same handoff `/compile` uses.
 
-`test list` also benefits: names and assemblies come from the test tree, so they are exact, where the subprocess path had to scrape them from stdout.
-
 **Requires** `com.unity.test-framework` in the project. The adapter ships as its own assembly (`UniFocl.EditorBridge.TestRunner`) constrained to `UNITY_TESTS_FRAMEWORK`, so Unity skips it entirely when the package is absent and unifocl reports that rather than failing obscurely.
 
-**PlayMode is not supported in-editor** and always takes the subprocess path — which means it still requires the project to be closed. See [Unity project lock](#unity-project-lock).
+**PlayMode is not supported in-editor** and always goes through `unity test` — which means it still requires the project to be closed. See [Unity project lock](#unity-project-lock).
 
-### Subprocess
+### Through the Unity CLI
 
-unifocl resolves the Unity editor for the project via `UnityEditorPathService` and starts the Unity executable directly, not through the Unity CLI (see [Migrating to v4](migrating-to-v4.md#unitys-terms-of-service)):
+unifocl resolves the Unity editor for the project via `UnityEditorPathService` and passes it to the official Unity CLI, which starts the Editor:
 
 ```
-Unity -projectPath <path> -runTests -testPlatform <EditMode|PlayMode> -testResults <artifacts/test-results.xml> -batchmode -nographics
+unity test <path> --mode <EditMode|PlayMode> --output <artifacts/test-results-*.xml> --timeout <s> --editor-path <editor> -- -nographics
 ```
 
-For `test list`, `-listTests` replaces `-batchmode -nographics` and results come from stdout.
+This path needs the Unity CLI (see [Migrating to v4](migrating-to-v4.md)) but no package in the project beyond `com.unity.test-framework`. Without the CLI the run stops with an install hint; unifocl does not fall back to starting Unity itself.
 
-**Subprocess lifecycle:**
+- The Unity CLI exits with code 8 when tests ran and some failed. That is a completed run, reported like any other.
+- `--timeout` is enforced by the Unity CLI. If the CLI has not returned 30 seconds later, unifocl kills it together with the Editor it started.
+- On cancellation unifocl kills the same process tree, so no Unity is left behind.
 
-- stdout and stderr are captured concurrently via async `OutputDataReceived` / `ErrorDataReceived` handlers.
-- A linked `CancellationTokenSource` combines the user-supplied `CancellationToken` with a timeout token.
-- On cancellation or timeout, `process.Kill(entireProcessTree: true)` is called to ensure no orphaned Unity instances.
+### Listing with the Editor closed
+
+Neither `unity test` nor the Test Framework's command line can list tests without running them. So `test list` opens the project in a batchmode Editor with `unity open`, uses the in-editor listing, and closes the Editor with `unity close` to release the project lock.
+
+Because of that it needs what `/open` needs: Unity 6000.0 or later and a project set up with `/init`. Scripts must compile. An Editor that was already open is used as it is and stays open.
 
 **Artifacts:**
 
@@ -3344,11 +3343,11 @@ All run artifacts land in `<projectPath>/Logs/unifocl-test/`:
 | --- | --- |
 | `test-results-editmode.xml` | NUnit v3 XML from EditMode runs |
 | `test-results-playmode.xml` | NUnit v3 XML from PlayMode runs |
-| `test-list.txt` | Raw `-testResults` output from list runs |
-| `unity-editmode.log` / `unity-playmode.log` | Full stdout/stderr captured from the run subprocess |
-| `unity-list.log` | Full stdout/stderr captured from the list subprocess |
+| `test-list.txt` | Test names from the last listing that had to open an Editor |
+| `unity-editmode.log` / `unity-playmode.log` | Editor log of the last `unity test` run, written while it runs |
+| `unity-list.log` | Editor log of the last listing that had to open an Editor |
 
-The `unity-*.log` files are written by the subprocess path only. The in-editor path additionally writes a completion marker to `Temp/unifocl/test-results/<requestId>.json`, which is transient and safe to delete.
+The `unity-*.log` files are written only when unifocl had to start an Editor. The in-editor path additionally writes a completion marker to `Temp/unifocl/test-results/<requestId>.json`, which is transient and safe to delete.
 
 The previous run's XML is deleted before a new run starts, and a results file is only accepted if it was written by the run that produced it. A run that never got far enough to write results is reported as an **error** — never as a zero-count success — with the tail of Unity's output included in the message and the full log at the paths above.
 
@@ -3369,14 +3368,14 @@ Both `/open` modes hold that lock:
 - **Host mode** starts a batchmode Editor with `unity open --batchmode`
 - **Bridge mode** attaches to your GUI editor
 
-**This does not affect EditMode runs**, which execute inside the attached editor and never launch a second Unity. It applies to the subprocess path only:
+**This does not affect EditMode runs**, which execute inside the attached editor and never launch a second Unity. It applies to `unity test` runs only:
 
 - **PlayMode**, always
 - **EditMode**, when no daemon is answering but a Unity still holds the project (for example an editor open without unifocl attached, or a second agent racing the same project)
 
 In those cases unifocl probes the lock before launching and fails immediately with a resolution hint. The probe attempts an exclusive open rather than testing for the file's existence, so a stale file left behind by a crashed editor does not block a run that would otherwise succeed.
 
-**To run a subprocess-path test suite, pick one:**
+**To run a suite through `unity test`, pick one:**
 
 - Quit the Unity editor holding the project, then run the tests
 - In **host mode**, `/close` releases the lock — the batchmode Editor exits with it
@@ -3389,7 +3388,7 @@ In those cases unifocl probes the lock before launching and fails immediately wi
 
 - `test.list` is `SafeRead` and carries no approval gate — agents can call it freely.
 - `test.run` is `PrivilegedExec` to prevent agents from silently launching expensive player builds.
-- Concurrent `test` invocations against the **same project path** do **not** work. On the in-editor path the editor refuses a second job while one is in flight; on the subprocess path the first Unity takes the project lock and the rest abort. Both share one artifacts directory, so results would overwrite each other regardless.
+- Concurrent `test` invocations against the **same project path** do **not** work. On the in-editor path the editor refuses a second job while one is in flight; with `unity test` the first Unity takes the project lock and the rest abort. Both share one artifacts directory, so results would overwrite each other regardless.
 - For parallel runs, give each agent its own clone or git worktree. That is the only fully isolated arrangement.
 
 ---
@@ -3402,10 +3401,11 @@ In those cases unifocl probes the lock before launching and fails immediately wi
 | Some tests fail | `ok: false`, `failed: N > 0`, failures populated |
 | Test framework package missing (in-editor) | `error` naming `com.unity.test-framework` |
 | Editor never reports completion (in-editor) | `error` after the timeout, suggesting a domain reload aborted the run |
-| Project open in another Unity (subprocess) | `error` naming the lock, with resolution steps |
-| Unity crashes / XML missing (subprocess) | `error` with Unity's exit code and output tail |
-| Timeout (subprocess) | Unity killed; partial XML is reported if written, otherwise `error` |
+| Project open in another Unity (`unity test`) | `error` naming the lock, with resolution steps |
+| Unity crashes / XML missing (`unity test`) | `error` with the Unity CLI's exit code and message, plus the compile errors or the end of the Editor log |
+| Timeout (`unity test`) | Unity killed; partial XML is reported if written, otherwise `error` |
 | No editor found for the project | `error` with resolution hint |
+| Unity CLI not installed | `error` with install hint |
 
 ---
 

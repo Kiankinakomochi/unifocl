@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using Spectre.Console;
@@ -8,7 +7,6 @@ internal sealed class BuildCommandService
 {
     private static readonly TimeSpan BuildMonitorPeriodicRenderInterval = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan BuildMonitorUnreachableTimeout = TimeSpan.FromSeconds(30);
-    private static readonly TimeSpan UnityHubInstallTimeout = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan AdbInstallTimeout = TimeSpan.FromMinutes(2);
     private const string BuildSettingsAssetPath = "ProjectSettings/EditorBuildSettings.asset";
     private static readonly JsonSerializerOptions WriteJsonOptions = new()
@@ -572,7 +570,6 @@ internal sealed class BuildCommandService
                         entry.Name!,
                         targetToken,
                         entry.Installed,
-                        ResolveUnityHubModuleId(entry.Name!, targetToken),
                         entry.Note);
                 })
                 .ToList();
@@ -721,9 +718,10 @@ internal sealed class BuildCommandService
         DaemonRuntime daemonRuntime,
         Action<string> log)
     {
-        if (string.IsNullOrWhiteSpace(target.ModuleId))
+        var moduleIds = UnityModuleInstaller.ModuleIdsFor(target.TargetToken);
+        if (moduleIds.Count == 0)
         {
-            log($"[x] install failed: no Unity Hub module mapping for {Markup.Escape(target.DisplayName)}");
+            log($"[x] install failed: no Unity module is known for {Markup.Escape(target.DisplayName)}");
             return false;
         }
 
@@ -739,23 +737,39 @@ internal sealed class BuildCommandService
             return false;
         }
 
-        if (!TryResolveUnityHubPath(out var unityHubPath))
+        var (modules, listError) = await RunWithSpinnerAsync(
+            "Looking up Unity modules...",
+            () => UnityModuleInstaller.ListAsync(version));
+        if (listError is not null)
         {
-            log("[x] install failed: Unity Hub executable was not found (set UNITY_HUB_PATH)");
+            log($"[x] install failed: could not list the modules for Unity {Markup.Escape(version)} ({Markup.Escape(listError)})");
             return false;
         }
 
-        log($"[grey]build[/]: installing module [white]{Markup.Escape(target.ModuleId)}[/] for Unity [white]{Markup.Escape(version)}[/]");
-        var installArgs = $"-- --headless install-modules --version {version} --module {target.ModuleId}";
-        var exitCode = await RunProcessStreamingAsync(
-            unityHubPath,
-            installArgs,
-            line => log($"[grey]hub[/]: {Markup.Escape(line)}"),
-            timeout: UnityHubInstallTimeout);
-        if (exitCode != 0)
+        var module = UnityModuleInstaller.Select(modules, moduleIds);
+        if (module is null)
         {
-            log($"[x] install failed: Unity Hub exited with code {exitCode}");
+            log($"[x] install failed: Unity {Markup.Escape(version)} offers none of these modules on this machine: {string.Join(", ", moduleIds)}");
             return false;
+        }
+
+        if (module.IsInstalled)
+        {
+            // The Editor only picks up a module when it starts, so one that was already open needs the restart below.
+            log($"[grey]build[/]: module [white]{Markup.Escape(module.Id)}[/] is already installed; restarting the Editor to load it");
+        }
+        else
+        {
+            log($"[grey]build[/]: installing module [white]{Markup.Escape(module.Id)}[/] for Unity [white]{Markup.Escape(version)}[/]");
+            var installError = await UnityModuleInstaller.InstallAsync(
+                version,
+                module.Id,
+                line => log($"[grey]unity[/]: {Markup.Escape(line)}"));
+            if (installError is not null)
+            {
+                log($"[x] install failed: {Markup.Escape(installError)}");
+                return false;
+            }
         }
 
         if (DaemonControlService.GetPort(session) is int attachedPort)
@@ -782,147 +796,6 @@ internal sealed class BuildCommandService
 
         log($"[x] install failed: target {Markup.Escape(target.DisplayName)} still reports not installed");
         return false;
-    }
-
-    private static bool TryResolveUnityHubPath(out string executablePath)
-    {
-        var env = Environment.GetEnvironmentVariable("UNITY_HUB_PATH");
-        if (!string.IsNullOrWhiteSpace(env) && File.Exists(env))
-        {
-            executablePath = env;
-            return true;
-        }
-
-        var candidates = RuntimeInformation.IsOSPlatform(OSPlatform.OSX)
-            ? new[]
-            {
-                "/Applications/Unity Hub.app/Contents/MacOS/Unity Hub",
-                "/Applications/Unity Hub.app/Contents/MacOS/UnityHub"
-            }
-            : RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
-                ? new[]
-                {
-                    @"C:\Program Files\Unity Hub\Unity Hub.exe",
-                    @"C:\Program Files\Unity Hub\UnityHub.exe"
-                }
-                : new[]
-                {
-                    "/usr/bin/unityhub",
-                    "/opt/unityhub/unityhub"
-                };
-        var existing = candidates.FirstOrDefault(File.Exists);
-        if (!string.IsNullOrWhiteSpace(existing))
-        {
-            executablePath = existing;
-            return true;
-        }
-
-        executablePath = string.Empty;
-        return false;
-    }
-
-    private static async Task<int> RunProcessStreamingAsync(
-        string fileName,
-        string arguments,
-        Action<string> onLine,
-        TimeSpan? timeout = null,
-        CancellationToken cancellationToken = default)
-    {
-        var psi = new ProcessStartInfo(fileName, arguments)
-        {
-            UseShellExecute = false,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            CreateNoWindow = true
-        };
-        using var process = new Process { StartInfo = psi, EnableRaisingEvents = true };
-        process.OutputDataReceived += (_, eventArgs) =>
-        {
-            if (!string.IsNullOrWhiteSpace(eventArgs.Data))
-            {
-                onLine(eventArgs.Data);
-            }
-        };
-        process.ErrorDataReceived += (_, eventArgs) =>
-        {
-            if (!string.IsNullOrWhiteSpace(eventArgs.Data))
-            {
-                onLine(eventArgs.Data);
-            }
-        };
-
-        if (!process.Start())
-        {
-            return -1;
-        }
-
-        process.BeginOutputReadLine();
-        process.BeginErrorReadLine();
-
-        var effectiveTimeout = timeout ?? TimeSpan.FromMinutes(5);
-        using var timeoutCts = new CancellationTokenSource(effectiveTimeout);
-        using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(timeoutCts.Token, cancellationToken);
-        try
-        {
-            await process.WaitForExitAsync(linkedCts.Token);
-        }
-        catch (OperationCanceledException)
-        {
-            try
-            {
-                if (!process.HasExited)
-                {
-                    process.Kill(entireProcessTree: true);
-                }
-            }
-            catch
-            {
-            }
-
-            var reason = cancellationToken.IsCancellationRequested
-                ? "canceled by caller"
-                : $"timed out after {(int)effectiveTimeout.TotalSeconds}s";
-            onLine($"process termination requested: {reason}");
-            return -1;
-        }
-
-        return process.ExitCode;
-    }
-
-    private static string? ResolveUnityHubModuleId(string displayName, string targetToken)
-    {
-        var normalized = NormalizeTarget(targetToken);
-        if (normalized == NormalizeTarget("StandaloneWindows64") || NormalizeTarget(displayName) == NormalizeTarget("Win64"))
-        {
-            return "windows-il2cpp";
-        }
-
-        if (normalized == NormalizeTarget("Android"))
-        {
-            return "android";
-        }
-
-        if (normalized == NormalizeTarget("iOS"))
-        {
-            return "ios";
-        }
-
-        if (normalized == NormalizeTarget("WebGL"))
-        {
-            return "webgl";
-        }
-
-        if (normalized == NormalizeTarget("StandaloneOSX"))
-        {
-            return "mac-il2cpp";
-        }
-
-        if (normalized == NormalizeTarget("StandaloneLinux64"))
-        {
-            return "linux-il2cpp";
-        }
-
-        return null;
     }
 
     private async Task HandleLogsAsync(
@@ -1578,7 +1451,6 @@ internal sealed class BuildCommandService
         string DisplayName,
         string TargetToken,
         bool Installed,
-        string? ModuleId,
         string? Note);
 
     private sealed record BuildScenesResponsePayload(List<BuildSceneEntryPayload>? Scenes);

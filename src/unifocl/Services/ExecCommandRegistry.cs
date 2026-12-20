@@ -73,7 +73,7 @@ internal sealed class ExecCommandRegistry
         // diag operations (advanced diagnostics — sprint 5)
         ["diag.asset-size"]          = ExecRiskLevel.SafeRead,
         ["diag.import-hotspots"]     = ExecRiskLevel.SafeRead,
-        // test operations (subprocess, privileged exec)
+        // test operations (privileged exec)
         ["test.list"]                = ExecRiskLevel.SafeRead,
         ["test.run"]                 = ExecRiskLevel.PrivilegedExec,
         ["test.flaky-report"]        = ExecRiskLevel.SafeRead,
@@ -1312,7 +1312,7 @@ internal sealed class ExecCommandRegistry
             case "session.open":
             case "session.close":
             case "session.status":
-            // test.* operations are dispatched as subprocesses by ExecOperationRouter directly
+            // test.* operations are dispatched by ExecOperationRouter directly
             case "test.list":
             case "test.run":
             case "test.flaky-report":

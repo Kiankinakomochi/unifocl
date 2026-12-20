@@ -60,12 +60,10 @@ Unity's [Terms of Service](https://unity.com/legal/terms-of-service), as updated
 - **Section 26** defines that term and names the Unity command line interface as an approved interface. It says that "agents and other automated callers that you operate are authorized for access through the Unity command line interface".
 - **Section 17.2(gg)** separately restricts plugins and third-party integrations that Unity has not authorized in writing.
 
-v4 was built around Section 26: unifocl starts, finds, drives and closes the Editor through the Unity CLI.
+v4 was built around Section 26: unifocl starts, finds, drives and closes the Editor through the Unity CLI. That includes two features that used to start other Unity programs:
 
-Some features still start other Unity programs directly:
-
-- **Subprocess test runs** (`/test`, always for PlayMode, and for EditMode when no Editor is attached) start the Unity Editor executable themselves.
-- **Installing a missing build module** runs Unity Hub.
+- **Test runs without an attached Editor** (`/test run`, always for PlayMode) use `unity test`. `/test list` opens a batchmode Editor with `unity open`.
+- **Installing a missing build module** uses `unity install-modules` instead of Unity Hub. unifocl never accepts a license for you: if a module needs one, the install stops and shows the command to run yourself.
 
 unifocl is not affiliated with or endorsed by Unity, and Unity has not reviewed or authorized it. This section is a summary, not legal advice. Read the terms and decide whether your use complies.
 

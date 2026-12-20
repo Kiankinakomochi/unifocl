@@ -5,7 +5,8 @@ using Spectre.Console;
 
 /// <summary>
 /// Handles test orchestration commands (test list, test run editmode/playmode).
-/// Unity is launched as a direct subprocess — NOT dispatched through the daemon.
+/// EditMode runs and listing use the Editor that has the project open. Otherwise the official Unity CLI
+/// starts one: <c>unity test</c> for a run, <c>unity open</c> for a listing.
 /// </summary>
 internal sealed class TestCommandService
 {
@@ -30,12 +31,18 @@ internal sealed class TestCommandService
     private static readonly TimeSpan DefaultEditModeTimeout = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan DefaultPlayModeTimeout = TimeSpan.FromMinutes(30);
 
-    // Exit code RunUnityProcessAsync reports when the process was killed (timeout or cancellation).
-    private const int KilledExitCode = -1;
+    // Covers an Editor start with a cold Library, which a listing needs when none is running.
+    private static readonly TimeSpan ListOpenTimeout = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan ListCloseTimeout = TimeSpan.FromSeconds(30);
 
-    // Grace period for the async stdout/stderr readers to drain after the process exits, so that
-    // Unity's fatal-error output is not truncated out of the diagnostics we surface.
-    private static readonly TimeSpan StreamDrainTimeout = TimeSpan.FromSeconds(2);
+    // `unity test` stops the Editor itself at --timeout, which can take it more than 10 s. Only a CLI
+    // that is still there after this is killed, together with the Editor it started.
+    private static readonly TimeSpan UnityTestKillGrace = TimeSpan.FromSeconds(30);
+
+    // Exit codes of `unity test`, from the table in `unity --help`.
+    private const int UnityCliSuccess = 0;
+    private const int UnityCliTestsFailed = 8;
+    private const int UnityCliTimedOut = 14;
 
     private const int FailureDetailLineLimit = 12;
     private const int FailureDetailLengthLimit = 600;
@@ -157,7 +164,7 @@ internal sealed class TestCommandService
             return (false, null, ProjectLockedMessage);
         }
 
-        var (entries, error) = await ListTestsAsync(projectPath, editorPath, cancellationToken)
+        var (entries, error) = await ListTestsAsync(projectPath, editorPath, null, cancellationToken)
             .ConfigureAwait(false);
         if (error is not null)
         {
@@ -260,8 +267,8 @@ internal sealed class TestCommandService
                 return;
             }
 
-            log("[grey]test[/]: listing tests (EditMode)...");
-            (entries, error) = await ListTestsAsync(projectPath, editorPath, cancellationToken);
+            log("[grey]test[/]: starting the editor in batchmode to list tests (EditMode)...");
+            (entries, error) = await ListTestsAsync(projectPath, editorPath, log, cancellationToken);
         }
 
         if (error is not null)
@@ -505,7 +512,7 @@ internal sealed class TestCommandService
     /// <summary>
     /// Resolves the project's daemon port when a live editor bridge is answering on it.
     /// Its presence is what makes in-editor execution possible — and, equally, what makes the
-    /// subprocess runner impossible, since that editor holds the project lock.
+    /// `unity test` impossible, since that editor holds the project lock.
     /// </summary>
     private static async Task<int?> TryResolveLiveDaemonPortAsync(string projectPath)
     {
@@ -520,14 +527,14 @@ internal sealed class TestCommandService
         }
         catch
         {
-            // An unreachable daemon just means we fall back to the subprocess path.
+            // An unreachable daemon just means the Unity CLI has to start an Editor.
             return null;
         }
     }
 
     /// <summary>
     /// Runs EditMode tests inside the attached editor. The editor writes NUnit XML in the same
-    /// format and location the subprocess runner used, so results parse identically.
+    /// format and location that <c>unity test</c> runs use, so results parse identically.
     /// </summary>
     private static async Task<TestRunOutcome> RunInEditorAsync(
         string projectPath,
@@ -569,7 +576,7 @@ internal sealed class TestCommandService
 
         // Recomputed rather than taken from the payload, the same way TestCompletionWaiter
         // recomputes the marker path: the editor writes into the artifacts directory it shares
-        // with the subprocess path, so there is nothing to learn from the reported value.
+        // with `unity test` runs, so there is nothing to learn from the reported value.
         var resultsFile = Path.Combine(artifactsDir, "test-results-editmode.xml");
 
         if (!File.Exists(resultsFile))
@@ -716,76 +723,225 @@ internal sealed class TestCommandService
         var logFile = Path.Combine(artifactsDir,
             platform == TestPlatform.EditMode ? "unity-editmode.log" : "unity-playmode.log");
 
+        var empty = new TestRunResult(0, 0, 0, 0, 0, artifactsDir, []);
+        var unityCli = UnityCliLocator.Locate();
+        if (unityCli is null)
+        {
+            return new TestRunOutcome(false, empty, UnityCliLocator.InstallHint);
+        }
+
         // Drop the previous run's XML first: if Unity fails to start, a leftover file would
         // otherwise be parsed and reported as this run's result.
         TryDeleteFile(resultsFile);
-
-        var args = BuildUnityArgs(projectPath, new[]
-        {
-            "-runTests",
-            "-testPlatform", platformFlag,
-            "-testResults", resultsFile,
-            "-batchmode",
-            "-nographics"
-        });
 
         // Guards the case where the stale file could not be deleted: only a file written after this
         // point belongs to the run we are about to start.
         var runStartedUtc = DateTime.UtcNow.AddSeconds(-2);
 
         var stopwatch = Stopwatch.StartNew();
-        var (exitCode, stdout, stderr) = await RunUnityProcessAsync(editorPath, args, timeout, cancellationToken)
-            .ConfigureAwait(false);
+        UnityCommandTransport.ProcessRun run;
+        using (var editorLog = new EditorLogFile(logFile))
+        {
+            try
+            {
+                run = await UnityCommandTransport.RunAsync(
+                    unityCli,
+                    BuildTestRunArguments(projectPath, editorPath, platform, resultsFile, timeout),
+                    timeout + UnityTestKillGrace,
+                    cancellationToken,
+                    onStdoutLine: null,
+                    onStderrLine: editorLog.WriteLine).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                // Reported rather than thrown: callers promise ExecV2 a structured (Ok, Result, Error).
+                return new TestRunOutcome(false, empty, $"the run was cancelled and Unity was stopped; output so far: {logFile}");
+            }
+            catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException)
+            {
+                return new TestRunOutcome(false, empty, $"could not start the Unity CLI at {unityCli}: {ex.Message}");
+            }
+        }
+
         stopwatch.Stop();
 
-        PersistUnityOutput(logFile, stdout, stderr);
-
-        if (!ProducedResults(resultsFile, runStartedUtc))
+        var result = ProducedResults(resultsFile, runStartedUtc)
+            ? ParseNUnitResults(resultsFile, stopwatch.Elapsed.TotalMilliseconds, artifactsDir)
+            : null;
+        if (!IsCompletedRun(run, result))
         {
             return new TestRunOutcome(
                 false,
-                new TestRunResult(0, 0, 0, 0, stopwatch.Elapsed.TotalMilliseconds, artifactsDir, []),
-                BuildFailureMessage(exitCode, stdout, stderr, logFile));
+                empty with { DurationMs = stopwatch.Elapsed.TotalMilliseconds },
+                BuildFailureMessage(run, logFile));
         }
 
-        var result = ParseNUnitResults(resultsFile, stopwatch.Elapsed.TotalMilliseconds, artifactsDir);
         AppendToHistory(projectPath, platform, result, resultsFile);
         return new TestRunOutcome(result.Failed == 0, result, null);
     }
 
+    /// <summary>The argv for one <c>unity test</c> run. Everything after <c>--</c> goes to the Editor.</summary>
+    internal static List<string> BuildTestRunArguments(
+        string projectPath,
+        string editorPath,
+        TestPlatform platform,
+        string resultsFile,
+        TimeSpan timeout) =>
+    [
+        "test", Path.GetFullPath(projectPath),
+        "--mode", platform == TestPlatform.EditMode ? "EditMode" : "PlayMode",
+        "--output", resultsFile,
+        "--timeout", Math.Max(1, (int)Math.Ceiling(timeout.TotalSeconds)).ToString(System.Globalization.CultureInfo.InvariantCulture),
+        "--editor-path", UnityEditorPathService.ToUnityCliEditorPath(editorPath),
+        "--no-banner",
+        "--non-interactive",
+        "--format", "json",
+        "--", "-nographics",
+    ];
+
     /// <summary>
-    /// Shared list path for the CLI and ExecV2 entry points.
+    /// Whether the run has a verdict to report. Failing tests are one: <c>unity test</c> exits 8 for them.
+    /// After any other failure, such as a timeout, a results file with no tests in it says nothing about
+    /// the suite, so it must not pass as an empty run.
     /// </summary>
+    internal static bool IsCompletedRun(
+        UnityCommandTransport.ProcessRun run,
+        [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] TestRunResult? result) =>
+        result is not null && (result.Total > 0 || (!run.TimedOut && run.ExitCode == UnityCliSuccess));
+
+    /// <summary>
+    /// Shared list path for the CLI and ExecV2 entry points when no Editor has the project open.
+    /// </summary>
+    /// <remarks>
+    /// Neither <c>unity test</c> nor the Test Framework's command line can list tests without running
+    /// them (the framework has no <c>-listTests</c>). So the Unity CLI opens a batchmode Editor, the
+    /// in-editor listing runs there, and the Editor is closed again to release the project lock.
+    /// </remarks>
     private static async Task<(List<TestCaseEntry> Entries, string? Error)> ListTestsAsync(
         string projectPath,
         string editorPath,
+        Action<string>? log,
         CancellationToken cancellationToken)
     {
         var artifactsDir = GetArtifactsDir(projectPath);
         Directory.CreateDirectory(artifactsDir);
-        var listOutputFile = Path.Combine(artifactsDir, "test-list.txt");
         var logFile = Path.Combine(artifactsDir, "unity-list.log");
+        var startedAtUtc = DateTime.UtcNow;
 
-        var args = BuildUnityArgs(projectPath, new[]
+        // The caller checked the lock, so an Editor that shows up from here on is the one opened below,
+        // unless `unity open` says that it found one.
+        var ownsEditor = true;
+        try
         {
-            "-runTests",
-            "-testPlatform", "EditMode",
-            "-listTests",
-            "-testResults", listOutputFile
-        });
+            log ??= _ => { };
+            var open = await UnityEditorLifecycle.OpenAsync(
+                projectPath,
+                ignoreCompileErrors: false,
+                ListOpenTimeout,
+                cancellationToken,
+                editorPath).ConfigureAwait(false);
+            ownsEditor = !open.AlreadyOpen;
+            if (!open.Ok)
+            {
+                return ([], DescribeOpenFailure(open));
+            }
 
-        var (exitCode, stdout, stderr) = await RunUnityProcessAsync(
-            editorPath, args, TimeSpan.FromMinutes(5), cancellationToken).ConfigureAwait(false);
+            if (!await DaemonControlService.WaitForEditorLinkAsync(projectPath, EditorListTimeout, log).ConfigureAwait(false))
+            {
+                var compileErrors = UnityEditorLifecycle.ReadCompileErrors(projectPath, startedAtUtc);
+                return ([], compileErrors.Count > 0
+                    ? $"the editor cannot list tests because scripts do not compile: {Summarize(compileErrors)}"
+                    : $"the editor started but does not answer unifocl's commands. {DaemonControlService.PipelineSetupHint}");
+            }
 
-        PersistUnityOutput(logFile, stdout, stderr);
+            var (entries, error) = await ListInEditorAsync(
+                projectPath,
+                DaemonControlService.ResolveProjectDaemonPort(projectPath),
+                EditorListTimeout,
+                log,
+                cancellationToken).ConfigureAwait(false);
+            if (error is null)
+            {
+                TryWriteTestList(Path.Combine(artifactsDir, "test-list.txt"), entries);
+            }
 
-        if (exitCode != 0)
+            return (entries, error);
+        }
+        catch (OperationCanceledException)
         {
-            return ([], BuildFailureMessage(exitCode, stdout, stderr, logFile));
+            return ([], "cancelled before the editor listed the tests");
+        }
+        finally
+        {
+            if (ownsEditor)
+            {
+                await CloseListingEditorAsync(projectPath, log).ConfigureAwait(false);
+            }
+
+            TryCopyFile(UnityEditorLifecycle.EditorLogPath(projectPath), logFile, startedAtUtc);
+        }
+    }
+
+    internal static string DescribeOpenFailure(EditorOpenResult open)
+    {
+        var reason = string.IsNullOrWhiteSpace(open.Error) ? "unity open failed" : open.Error;
+        return open.CompileErrors.Count > 0 ? $"{reason}: {Summarize(open.CompileErrors)}" : reason;
+    }
+
+    /// <summary>
+    /// Closes the batchmode Editor opened for a listing. Runs after a cancelled or failed open too, where
+    /// the Editor may have outlived the <c>unity open</c> that started it. A GUI Editor is never closed.
+    /// </summary>
+    private static async Task CloseListingEditorAsync(string projectPath, Action<string>? log)
+    {
+        string? problem;
+        try
+        {
+            if (await UnityEditorLifecycle.FindAsync(projectPath).ConfigureAwait(false) is not { Batchmode: true })
+            {
+                return;
+            }
+
+            var close = await UnityEditorLifecycle.CloseAsync(projectPath, ListCloseTimeout).ConfigureAwait(false);
+            problem = close.Ok ? null : close.Error ?? "unknown error";
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException)
+        {
+            problem = ex.Message;
         }
 
-        // Unity -listTests writes test names to stdout (one per line)
-        return (ParseTestListOutput(stdout, stderr), null);
+        if (problem is not null)
+        {
+            log?.Invoke($"[yellow]test[/]: the batchmode editor opened for the listing is still running ({Markup.Escape(problem)}); "
+                + $"it quits by itself after {UnityEditorLifecycle.IdleTimeoutSeconds}s without a command");
+        }
+    }
+
+    private static void TryWriteTestList(string path, IEnumerable<TestCaseEntry> entries)
+    {
+        try
+        {
+            File.WriteAllLines(path, entries.Select(entry => entry.TestName));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // The artifact is a convenience copy; the caller already has the entries.
+        }
+    }
+
+    private static void TryCopyFile(string source, string destination, DateTime writtenSinceUtc)
+    {
+        try
+        {
+            if (File.Exists(source) && File.GetLastWriteTimeUtc(source) >= writtenSinceUtc)
+            {
+                File.Copy(source, destination, overwrite: true);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Log capture is best-effort — never fail a listing because the log could not be copied.
+        }
     }
 
     // ── Unity project lock ────────────────────────────────────────────────────
@@ -830,32 +986,47 @@ internal sealed class TestCommandService
     private static bool MentionsProjectLock(string stdout, string stderr)
     {
         var combined = stdout + stderr;
-        return combined.Contains("Multiple Unity instances cannot open the same project", StringComparison.OrdinalIgnoreCase)
+        return combined.Contains("already open in a running Editor", StringComparison.OrdinalIgnoreCase)
+               || combined.Contains("Multiple Unity instances cannot open the same project", StringComparison.OrdinalIgnoreCase)
                || combined.Contains("another Unity instance is running with this project open", StringComparison.OrdinalIgnoreCase);
     }
 
     // ── Diagnostics ───────────────────────────────────────────────────────────
 
     /// <summary>
-    /// Turns a run that produced no results file into an actionable message. Unity reports fatal
-    /// startup errors on stdout, which would otherwise be discarded with the process handle.
+    /// Turns a run without a verdict into an actionable message. <c>unity test</c> streams the Editor log
+    /// to stderr and reports its own error in the JSON document on stdout.
     /// </summary>
-    private static string BuildFailureMessage(int exitCode, string stdout, string stderr, string logFile)
+    internal static string BuildFailureMessage(UnityCommandTransport.ProcessRun run, string logFile)
     {
-        if (MentionsProjectLock(stdout, stderr))
+        UnityEditorLifecycle.TryParseEnvelope(run.Stdout, out _, out _, out _, out var cliError);
+        if (MentionsProjectLock(run.Stdout, run.Stderr))
         {
             return ProjectLockedMessage;
         }
 
-        var reason = exitCode == KilledExitCode
-            ? "Unity was killed after exceeding the timeout"
-            : $"Unity exited with code {exitCode} without producing test output";
+        if (run.TimedOut || run.ExitCode == UnityCliTimedOut)
+        {
+            return WithDetail("Unity was killed after exceeding the timeout", ExtractFailureDetail(string.Empty, run.Stderr), logFile);
+        }
 
-        var detail = ExtractFailureDetail(stdout, stderr);
-        return string.IsNullOrWhiteSpace(detail)
+        var reason = run.ExitCode is UnityCliSuccess or UnityCliTestsFailed
+            ? $"`unity test` exited with code {run.ExitCode} but left no readable test results"
+            : $"`unity test` exited with code {run.ExitCode} without producing test output";
+        if (!string.IsNullOrWhiteSpace(cliError))
+        {
+            reason = $"{reason} ({cliError.Trim()})";
+        }
+
+        var compileErrors = UnityEditorLifecycle.ExtractCompileErrors(run.Stderr.Split('\n'));
+        var detail = compileErrors.Count > 0 ? Summarize(compileErrors) : ExtractFailureDetail(string.Empty, run.Stderr);
+        return WithDetail(reason, detail, logFile);
+    }
+
+    private static string WithDetail(string reason, string detail, string logFile) =>
+        string.IsNullOrWhiteSpace(detail)
             ? $"{reason}; full output: {logFile}"
             : $"{reason}: {detail} (full output: {logFile})";
-    }
 
     /// <summary>
     /// Picks the most useful lines out of a failed run's output.
@@ -906,18 +1077,60 @@ internal sealed class TestCommandService
             : joined;
     }
 
-    private static void PersistUnityOutput(string logFile, string stdout, string stderr)
+    /// <summary>
+    /// Writes the Editor log as it arrives, so it can be followed during a run and survives a cancelled
+    /// one. Best-effort: a run never fails because its log could not be written.
+    /// </summary>
+    private sealed class EditorLogFile : IDisposable
     {
-        try
+        private readonly object _gate = new();
+        private StreamWriter? _writer;
+
+        public EditorLogFile(string path)
         {
-            var content = string.IsNullOrWhiteSpace(stderr)
-                ? stdout
-                : $"{stdout}{Environment.NewLine}--- stderr ---{Environment.NewLine}{stderr}";
-            File.WriteAllText(logFile, content);
+            try
+            {
+                _writer = new StreamWriter(new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete))
+                {
+                    AutoFlush = true,
+                };
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                _writer = null;
+            }
         }
-        catch
+
+        public void WriteLine(string line)
         {
-            // Log capture is best-effort — never fail a run because the log could not be written.
+            lock (_gate)
+            {
+                try
+                {
+                    _writer?.WriteLine(line);
+                }
+                catch (IOException)
+                {
+                    _writer = null;
+                }
+            }
+        }
+
+        public void Dispose()
+        {
+            lock (_gate)
+            {
+                try
+                {
+                    _writer?.Dispose();
+                }
+                catch (IOException)
+                {
+                    // Nothing is left to flush that could still be written.
+                }
+
+                _writer = null;
+            }
         }
     }
 
@@ -952,7 +1165,7 @@ internal sealed class TestCommandService
         }
     }
 
-    // ── Subprocess helpers ────────────────────────────────────────────────────
+    // ── Paths ────────────────────────────────────────────────────
 
     private static string? ResolveEditorPath(string projectPath, out string? error)
     {
@@ -969,133 +1182,7 @@ internal sealed class TestCommandService
     private static string GetArtifactsDir(string projectPath)
         => Path.Combine(projectPath, "Logs", "unifocl-test");
 
-    private static string[] BuildUnityArgs(string projectPath, string[] unityFlags)
-    {
-        var allArgs = new List<string>
-        {
-            "-projectPath", projectPath
-        };
-        allArgs.AddRange(unityFlags);
-        return allArgs.ToArray();
-    }
-
-    private static async Task<(int ExitCode, string Stdout, string Stderr)> RunUnityProcessAsync(
-        string editorPath,
-        string[] args,
-        TimeSpan timeout,
-        CancellationToken cancellationToken)
-    {
-        var stdoutSb = new System.Text.StringBuilder();
-        var stderrSb = new System.Text.StringBuilder();
-
-        var psi = new ProcessStartInfo
-        {
-            FileName = editorPath,
-            UseShellExecute = false,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            CreateNoWindow = true
-        };
-        foreach (var arg in args)
-        {
-            psi.ArgumentList.Add(arg);
-        }
-
-        using var process = new Process { StartInfo = psi };
-        var tcs = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        // A null Data payload signals end-of-stream; both readers must drain before the captured
-        // output can be trusted to contain Unity's final (and most diagnostic) lines.
-        var stdoutClosed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var stderrClosed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        process.OutputDataReceived += (_, e) =>
-        {
-            if (e.Data is null) stdoutClosed.TrySetResult();
-            else stdoutSb.AppendLine(e.Data);
-        };
-        process.ErrorDataReceived += (_, e) =>
-        {
-            if (e.Data is null) stderrClosed.TrySetResult();
-            else stderrSb.AppendLine(e.Data);
-        };
-        process.Exited += (_, _) => tcs.TrySetResult(process.ExitCode);
-        process.EnableRaisingEvents = true;
-
-        process.Start();
-        process.BeginOutputReadLine();
-        process.BeginErrorReadLine();
-
-        using var timeoutCts = new CancellationTokenSource(timeout);
-        using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCts.Token);
-        linkedCts.Token.Register(() =>
-        {
-            try { process.Kill(entireProcessTree: true); } catch { /* best-effort */ }
-            tcs.TrySetResult(-1);
-        });
-
-        var exitCode = await tcs.Task.ConfigureAwait(false);
-
-        // Bounded wait: a killed process may never close its pipes, and a hang here would outlive
-        // the timeout the caller asked for.
-        await Task.WhenAny(
-            Task.WhenAll(stdoutClosed.Task, stderrClosed.Task),
-            Task.Delay(StreamDrainTimeout, CancellationToken.None)).ConfigureAwait(false);
-
-        return (exitCode, stdoutSb.ToString(), stderrSb.ToString());
-    }
-
     // ── Output parsers ────────────────────────────────────────────────────────
-
-    /// <summary>
-    /// Unity -listTests writes one test name per line to stdout.
-    /// Assembly information is derived from the dotted test name prefix when available.
-    /// </summary>
-    private static List<TestCaseEntry> ParseTestListOutput(string stdout, string stderr)
-    {
-        var entries = new List<TestCaseEntry>();
-        var combined = stdout + "\n" + stderr;
-        foreach (var rawLine in combined.Split('\n', StringSplitOptions.RemoveEmptyEntries))
-        {
-            var line = rawLine.Trim();
-            if (string.IsNullOrWhiteSpace(line))
-            {
-                continue;
-            }
-
-            // Skip Unity log noise: lines starting with known prefixes
-            if (line.StartsWith("Loading", StringComparison.Ordinal)
-                || line.StartsWith("Initialize", StringComparison.Ordinal)
-                || line.StartsWith("Activating", StringComparison.Ordinal)
-                || line.StartsWith("DisplayProgressbar", StringComparison.Ordinal)
-                || line.StartsWith("[", StringComparison.Ordinal)
-                || line.Contains("Unity ", StringComparison.Ordinal)
-                || line.Contains("WARNING", StringComparison.Ordinal)
-                || line.Contains("ERROR", StringComparison.Ordinal))
-            {
-                continue;
-            }
-
-            // Heuristic: test names contain dots and parentheses
-            if (!line.Contains('.'))
-            {
-                continue;
-            }
-
-            var assembly = TryExtractAssembly(line);
-            entries.Add(new TestCaseEntry(line, assembly));
-        }
-
-        return entries;
-    }
-
-    private static string TryExtractAssembly(string testName)
-    {
-        // Full test name format: <Assembly>.<Namespace>.<Class>.<Method>(<args>)
-        // The first segment before the first dot is typically the assembly name.
-        var firstDot = testName.IndexOf('.');
-        return firstDot > 0 ? testName[..firstDot] : "Unknown";
-    }
 
     /// <summary>
     /// Parse NUnit v3 XML results file produced by Unity's test runner.

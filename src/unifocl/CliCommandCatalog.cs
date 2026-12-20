@@ -99,8 +99,8 @@ internal static class CliCommandCatalog
             new("/diag import-hotspots", "Show most-frequently-re-imported assets from recorded import history", "/diag import-hotspots", "diag"),
 
             // ── test ──────────────────────────────────────────────────────
-            new("/test <list|run|flaky-report> [editmode|playmode] [--timeout <seconds>]", "Test orchestration commands (launches Unity subprocess)", "/test", "test"),
-            new("/test list", "List all tests (EditMode) using Unity -listTests", "/test list", "test"),
+            new("/test <list|run|flaky-report> [editmode|playmode] [--timeout <seconds>]", "Test orchestration commands (attached Editor, or the official Unity CLI)", "/test", "test"),
+            new("/test list", "List all tests (EditMode); opens a batchmode Editor if none is open", "/test list", "test"),
             new("/test run editmode [--timeout <seconds>]", "Run EditMode tests, capture NUnit XML results", "/test run editmode", "test"),
             new("/test run playmode [--timeout <seconds>]", "Run PlayMode tests, capture NUnit XML results", "/test run playmode", "test"),
             new("/test flaky-report", "Show tests with mixed Pass/Fail outcomes across run history", "/test flaky-report", "test"),
@@ -346,7 +346,7 @@ internal static class CliCommandCatalog
             new("ba [--clean] [--update]", "Alias for build addressables", "ba", "build"),
 
             // ── test ──────────────────────────────────────────────────────
-            new("test list", "List all tests (EditMode) using Unity -listTests", "test list", "test"),
+            new("test list", "List all tests (EditMode); opens a batchmode Editor if none is open", "test list", "test"),
             new("test run editmode [--timeout <seconds>]", "Run EditMode tests, capture NUnit XML results", "test run editmode", "test"),
             new("test run playmode [--timeout <seconds>]", "Run PlayMode tests (may trigger player build)", "test run playmode", "test"),
 

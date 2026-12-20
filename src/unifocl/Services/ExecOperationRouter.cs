@@ -3,7 +3,7 @@ using System.Text.Json;
 /// <summary>
 /// Routes structured ExecV2 requests through validation → approval → dispatch.
 /// Delegates actual execution to ProjectDaemonBridge (existing infrastructure).
-/// Test operations are dispatched directly as subprocesses (not via daemon).
+/// Test operations go to TestCommandService, which uses the attached Editor or the Unity CLI.
 /// </summary>
 internal sealed class ExecOperationRouter
 {
@@ -97,7 +97,7 @@ internal sealed class ExecOperationRouter
             return await HandlePreviewAsync(request, cancellationToken).ConfigureAwait(false);
         }
 
-        // test.* operations launch Unity as a subprocess — not dispatched through the daemon bridge.
+        // test.* operations can run without an attached Editor, so they are not dispatched through the daemon bridge.
         if (request.Operation.StartsWith("test.", StringComparison.OrdinalIgnoreCase))
         {
             return await DispatchTestOperationAsync(request, cancellationToken).ConfigureAwait(false);
@@ -355,7 +355,7 @@ internal sealed class ExecOperationRouter
     }
 
     /// <summary>
-    /// Dispatches test.* operations directly as Unity subprocesses.
+    /// Dispatches test.* operations to TestCommandService.
     /// Requires a session with a valid projectPath.
     /// </summary>
     private async Task<ExecV2Response> DispatchTestOperationAsync(

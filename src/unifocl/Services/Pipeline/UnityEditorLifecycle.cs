@@ -76,11 +76,13 @@ internal static class UnityEditorLifecycle
     /// Opens the project in a batchmode Editor and waits until it takes commands. An Editor that already
     /// has the project open, GUI or batchmode, is used as it is.
     /// </summary>
+    /// <param name="editorPath">The Editor to start, or <c>null</c> to let the Unity CLI pick it from the project's version.</param>
     public static async Task<EditorOpenResult> OpenAsync(
         string projectPath,
         bool ignoreCompileErrors,
         TimeSpan timeout,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        string? editorPath = null)
     {
         var unityCli = UnityCliLocator.Locate();
         if (unityCli is null)
@@ -93,7 +95,7 @@ internal static class UnityEditorLifecycle
         var startedAtUtc = DateTime.UtcNow;
         var run = await UnityCommandTransport.RunAsync(
             unityCli,
-            BuildOpenArguments(projectPath, ignoreCompileErrors, timeout, logPath),
+            BuildOpenArguments(projectPath, ignoreCompileErrors, timeout, logPath, editorPath),
             timeout + TimeSpan.FromSeconds(30),
             cancellationToken);
         if (run.TimedOut)
@@ -117,7 +119,12 @@ internal static class UnityEditorLifecycle
         };
     }
 
-    internal static List<string> BuildOpenArguments(string projectPath, bool ignoreCompileErrors, TimeSpan timeout, string logPath)
+    internal static List<string> BuildOpenArguments(
+        string projectPath,
+        bool ignoreCompileErrors,
+        TimeSpan timeout,
+        string logPath,
+        string? editorPath = null)
     {
         var editorArgs = new StringBuilder("-nographics -vcsMode None");
         if (ignoreCompileErrors)
@@ -128,7 +135,7 @@ internal static class UnityEditorLifecycle
         editorArgs.Append(" -logFile ").Append(QuoteEditorArgument(logPath));
         editorArgs.Append(' ').Append(IdleTimeoutArgument).Append(' ').Append(IdleTimeoutSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture));
 
-        return
+        List<string> argv =
         [
             "open", Path.GetFullPath(projectPath),
             "--batchmode",
@@ -139,6 +146,12 @@ internal static class UnityEditorLifecycle
             "--non-interactive",
             "--format", "json",
         ];
+        if (!string.IsNullOrWhiteSpace(editorPath))
+        {
+            argv.AddRange(["--editor-path", UnityEditorPathService.ToUnityCliEditorPath(editorPath)]);
+        }
+
+        return argv;
     }
 
     internal static EditorOpenResult ParseOpen(string stdout, string stderr)
@@ -302,7 +315,8 @@ internal static class UnityEditorLifecycle
     private static string QuoteEditorArgument(string value) =>
         value.Contains(' ') || value.Contains('"') ? "\"" + value.Replace("\"", "\\\"") + "\"" : value;
 
-    private static bool TryParseEnvelope(
+    /// <summary>Reads the <c>{success, data, errors}</c> document the Unity CLI prints with <c>--format json</c>.</summary>
+    internal static bool TryParseEnvelope(
         string stdout,
         out bool success,
         out JsonElement? data,
