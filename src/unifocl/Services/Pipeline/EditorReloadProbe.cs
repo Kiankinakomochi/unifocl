@@ -49,37 +49,11 @@ internal static class EditorReloadProbe
             return File.Exists(lockFile)
                    && Directory.Exists(descriptorFolder)
                    && Directory.GetLastWriteTimeUtc(descriptorFolder) > File.GetLastWriteTimeUtc(lockFile)
-                   && IsLockHeld(lockFile, projectPath);
+                   && UnityProjectLock.IsHeld(projectPath);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             return false;
         }
-    }
-
-    private static bool IsLockHeld(string lockFile, string projectPath)
-    {
-        try
-        {
-            using (File.Open(lockFile, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
-            {
-            }
-        }
-        catch (FileNotFoundException)
-        {
-            return false;
-        }
-        catch (DirectoryNotFoundException)
-        {
-            return false;
-        }
-        catch (IOException)
-        {
-            return true;
-        }
-
-        // .NET probes with flock, which on Linux does not see a lock taken with fcntl. There the
-        // editor's command line names its project.
-        return OperatingSystem.IsLinux() && UnityProcessLocator.IsEditorRunningForProject(projectPath);
     }
 }
