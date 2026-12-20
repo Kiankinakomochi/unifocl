@@ -258,6 +258,27 @@ internal static class UnityEditorLifecycle
         return result.Ok;
     }
 
+    /// <summary>
+    /// <see cref="PingAsync"/> for callers about to use the Editor: while it reloads scripts this waits for
+    /// it to come back. Without a running Editor it answers as fast as <see cref="PingAsync"/>.
+    /// </summary>
+    public static async Task<bool> PingThroughReloadAsync(string projectPath, TimeSpan timeout, CancellationToken cancellationToken = default)
+    {
+        var transport = PipelineTransports.For(projectPath, PipelineTransportKind.McpSession, out _);
+        if (transport is null)
+        {
+            return false;
+        }
+
+        var result = await EditorReloadRetry.Shared.ExecAsync(
+            projectPath,
+            "ping",
+            isResendSafe: true,
+            token => transport.ExecAsync(EditorLinkRoutes.Group, "ping", timeout: timeout, cancellationToken: token),
+            cancellationToken);
+        return result.Ok;
+    }
+
     internal static List<string> ExtractCompileErrors(IEnumerable<string> lines) =>
         lines.Where(line => CompileErrorLine.IsMatch(line)).Select(line => line.Trim()).Distinct().Take(20).ToList();
 

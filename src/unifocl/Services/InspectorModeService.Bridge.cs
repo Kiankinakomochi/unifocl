@@ -382,18 +382,21 @@ internal sealed partial class InspectorModeService
         {
             try
             {
-                using var cts = new CancellationTokenSource(ResolveInspectRequestTimeout(request.Action));
                 var json = JsonSerializer.Serialize(request, _jsonOptions);
                 using var content = new StringContent(json, Encoding.UTF8, "application/json");
-                var response = await Http.PostAsync($"http://127.0.0.1:{port.Value}/inspect", content, cts.Token);
-                if (!response.IsSuccessStatusCode)
+                var response = await EditorLinkHandler.SendAsync(
+                    Http, HttpMethod.Post, $"http://127.0.0.1:{port.Value}/inspect", content, ResolveInspectRequestTimeout(request.Action));
+                var body = (await response.Content.ReadAsStringAsync()).Trim();
+                if (response.IsSuccessStatusCode)
                 {
-                    return null;
+                    return body;
                 }
 
-                return (await response.Content.ReadAsStringAsync(cts.Token)).Trim();
+                return DaemonMutationActionCatalog.IsInspectorMutation(request.Action)
+                    ? JsonSerializer.Serialize(new { ok = false, message = body }, _jsonOptions)
+                    : null;
             }
-            catch when (attempt < 2)
+            catch when (attempt < 2 && !DaemonMutationActionCatalog.IsInspectorMutation(request.Action))
             {
                 await Task.Delay(180);
             }

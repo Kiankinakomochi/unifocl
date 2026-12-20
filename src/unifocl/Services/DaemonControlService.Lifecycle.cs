@@ -194,7 +194,7 @@ internal sealed partial class DaemonControlService
             return false;
         }
 
-        return await UnityEditorLifecycle.PingAsync(projectPath, EditorPingTimeout);
+        return await UnityEditorLifecycle.PingThroughReloadAsync(projectPath, EditorPingTimeout);
     }
 
     public async Task<bool> HasStableManagedProjectDaemonAsync(string projectPath, DaemonRuntime runtime, CliSessionState session)
@@ -215,15 +215,16 @@ internal sealed partial class DaemonControlService
 
         for (var attempt = 1; attempt <= normalizedAttemptCount; attempt++)
         {
-            if (await UnityEditorLifecycle.FindAsync(projectPath) is null)
-            {
-                break;
-            }
-
-            if (await UnityEditorLifecycle.PingAsync(projectPath, EditorPingTimeout))
+            // Before the lookup: an Editor that reloads scripts is missing from `unity status` too.
+            if (await UnityEditorLifecycle.PingThroughReloadAsync(projectPath, EditorPingTimeout))
             {
                 SetAttachedPort(session, port, projectPath);
                 return true;
+            }
+
+            if (await UnityEditorLifecycle.FindAsync(projectPath) is null)
+            {
+                break;
             }
 
             if (attempt < normalizedAttemptCount)
@@ -243,7 +244,9 @@ internal sealed partial class DaemonControlService
             return false;
         }
 
-        return await TrySendControlAsync(touchPort, "TOUCH", "OK");
+        return EditorLinkHandler.TryGetProject(touchPort) is { } projectPath
+            ? await UnityEditorLifecycle.PingThroughReloadAsync(projectPath, EditorPingTimeout)
+            : await TrySendControlAsync(touchPort, "TOUCH", "OK");
     }
 
     /// <summary>

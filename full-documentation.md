@@ -870,6 +870,7 @@ These commands manage your session, project loading, and configuration. In the i
     - *Host-mode fallback safety constraints:* All mutations are constrained within `Assets`; move/rename path-escape is rejected; moving a directory into itself/descendants is rejected; `mk` validates names and supports typed placeholders (`Empty`, `EmptyChild`, `EmptyParent`, `Text/TMP`, `Sprite`, default prefab).
 - Durable project mutations are supported (`submit -> status -> result`) so mutation outcomes remain queryable even if Unity refresh/compile/domain reload interrupts an in-flight response.
 - All Editor requests, durable mutations included, go through the official Unity CLI. The Editor has no HTTP endpoints of its own.
+- A command sent while Unity reloads scripts waits for the Editor to come back, for up to two minutes. Without a running Editor it fails right away. If the connection breaks while a change is being applied, the command is not sent again, and the error says that it may have taken effect.
 - Built-in MCP server mode is available for automation tooling: start with `unifocl --mcp-server` (stdio transport, .NET MCP SDK).
 - MCP command lookup tools are exposed by the built-in server so agents can discover usage without reading full docs:
     - `ListCommands(scope, query, limit)`

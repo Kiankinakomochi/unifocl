@@ -69,7 +69,9 @@ internal sealed class UnityMcpTransport : IPipelineTransport
         }
         catch (IOException ex)
         {
-            return PipelineCallResult.Failure($"`unity mcp` stopped while running `{group} {name}`: {ex.Message}");
+            return PipelineCallResult.Failure(
+                $"`unity mcp` stopped while running `{group} {name}`: {ex.Message}",
+                kind: PipelineFailureKind.ConnectionLost);
         }
 
         return ParseToolResponse(response);
@@ -127,7 +129,7 @@ internal sealed class UnityMcpTransport : IPipelineTransport
 
         var isError = result["isError"] is JsonValue flag && flag.TryGetValue<bool>(out var b) && b;
         return isError
-            ? PipelineCallResult.Failure(PipelineOutput.ParseError(text, "command failed"), exitCode: null)
+            ? PipelineCallResult.CliFailure(PipelineOutput.ParseError(text, "command failed"))
             : PipelineCallResult.Success(PipelineOutput.ParseResult(text), exitCode: null);
     }
 

@@ -59,10 +59,14 @@ internal sealed class HierarchyDaemonClient
     public async Task<HierarchyCommandResponseDto> ExecuteAsync(int port, HierarchyCommandRequestDto request)
     {
         var requestWithIntent = MutationIntentFactory.EnsureHierarchyIntent(request);
-        var payload = await SendPostJsonAsync($"http://127.0.0.1:{port}/hierarchy/command", requestWithIntent);
+        string? linkError = null;
+        var payload = await SendPostJsonAsync(
+            $"http://127.0.0.1:{port}/hierarchy/command",
+            requestWithIntent,
+            error => linkError = error);
         if (payload is null)
         {
-            return new HierarchyCommandResponseDto(false, "daemon did not return a hierarchy response", null, null);
+            return new HierarchyCommandResponseDto(false, linkError ?? "daemon did not return a hierarchy response", null, null);
         }
 
         try
@@ -267,22 +271,18 @@ internal sealed class HierarchyDaemonClient
         TimeSpan timeout,
         Action<string>? onStatus)
     {
-        var submitPayload = await SendPostJsonAsync($"http://127.0.0.1:{port}/project/mutation/submit", request);
-        if (string.IsNullOrWhiteSpace(submitPayload))
+        var submit = await SubmitMutationAsync(port, request);
+        if (submit.EndpointMissing)
         {
             return null;
         }
 
-        ProjectCommandAcceptedDto? accepted;
-        try
+        if (submit.Error is not null)
         {
-            accepted = JsonSerializer.Deserialize<ProjectCommandAcceptedDto>(submitPayload, JsonOptions);
-        }
-        catch
-        {
-            accepted = null;
+            return new ProjectCommandResponseDto(false, submit.Error, null, null);
         }
 
+        var accepted = submit.Accepted;
         if (accepted is null)
         {
             return new ProjectCommandResponseDto(false, "invalid mutation submit response from daemon", null, null);
@@ -335,6 +335,19 @@ internal sealed class HierarchyDaemonClient
 
             if (status is null)
             {
+                continue;
+            }
+
+            if (submit.Unconfirmed && status.Stage == "not-found")
+            {
+                // The submit still waits for the Editor's main thread, or a script reload dropped it.
+                // The Editor takes a request id once, so sending it again is safe either way.
+                submit = await SubmitMutationAsync(port, request);
+                if ((submit.Error ?? (submit.Accepted is { Ok: false } refused ? refused.Message : null)) is { } failure)
+                {
+                    return new ProjectCommandResponseDto(false, failure, null, null);
+                }
+
                 continue;
             }
 
@@ -391,12 +404,66 @@ internal sealed class HierarchyDaemonClient
         return new ProjectCommandResponseDto(false, $"mutation request timed out after {(int)timeout.TotalSeconds}s (requestId={requestId})", null, null);
     }
 
+    /// <summary>
+    /// Submits a mutation. Only an Editor without the endpoint sends the caller to the legacy transport:
+    /// after any other failure the request may be queued, and the legacy transport would run it again.
+    /// </summary>
+    private static async Task<MutationSubmit> SubmitMutationAsync(int port, ProjectCommandRequestDto request)
+    {
+        try
+        {
+            using var content = new StringContent(JsonSerializer.Serialize(request, JsonOptions), Encoding.UTF8, "application/json");
+            using var response = await EditorLinkHandler.SendAsync(
+                Http, HttpMethod.Post, $"http://127.0.0.1:{port}/project/mutation/submit", content, DefaultRequestTimeout);
+            var body = (await response.Content.ReadAsStringAsync()).Trim();
+            if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+            {
+                return new MutationSubmit(null, null, EndpointMissing: true);
+            }
+
+            if (!response.IsSuccessStatusCode)
+            {
+                return new MutationSubmit(null, $"daemon returned HTTP {(int)response.StatusCode}: {body}");
+            }
+
+            return new MutationSubmit(JsonSerializer.Deserialize<ProjectCommandAcceptedDto>(body, JsonOptions), null);
+        }
+        catch (OperationCanceledException) when (!string.IsNullOrWhiteSpace(request.RequestId))
+        {
+            // The Editor's main thread is busy, for example compiling, and takes the request when it is
+            // free. The request id is ours, so its status can be followed without the reply.
+            return new MutationSubmit(
+                new ProjectCommandAcceptedDto(true, request.RequestId, request.Action, false, "submitted", "waiting for the Editor"),
+                null,
+                Unconfirmed: true);
+        }
+        catch (JsonException)
+        {
+            return new MutationSubmit(null, null);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException)
+        {
+            return new MutationSubmit(null, $"daemon project command request failed: {ex.Message}");
+        }
+    }
+
+    private readonly record struct MutationSubmit(
+        ProjectCommandAcceptedDto? Accepted,
+        string? Error,
+        bool EndpointMissing = false,
+        bool Unconfirmed = false);
+
+    /// <summary>
+    /// With <paramref name="timeout"/> the call ends by then whatever happens, which suits polling.
+    /// Without it, a script reload in the Editor is waited out.
+    /// </summary>
     private static async Task<string?> SendGetAsync(string uri, TimeSpan? timeout = null)
     {
         try
         {
-            using var cts = new CancellationTokenSource(timeout ?? DefaultRequestTimeout);
-            var response = await Http.GetAsync(uri, cts.Token);
+            using var cts = timeout is { } limit ? new CancellationTokenSource(limit) : new CancellationTokenSource();
+            var response = await EditorLinkHandler.SendAsync(
+                Http, HttpMethod.Get, uri, content: null, timeout ?? DefaultRequestTimeout, cts.Token);
             if (!response.IsSuccessStatusCode)
             {
                 return null;
@@ -410,20 +477,21 @@ internal sealed class HierarchyDaemonClient
         }
     }
 
-    private static async Task<string?> SendPostJsonAsync<T>(string uri, T payload)
+    private static async Task<string?> SendPostJsonAsync<T>(string uri, T payload, Action<string>? onError = null)
     {
         try
         {
-            using var cts = new CancellationTokenSource(DefaultRequestTimeout);
             var json = JsonSerializer.Serialize(payload, JsonOptions);
             using var content = new StringContent(json, Encoding.UTF8, "application/json");
-            var response = await Http.PostAsync(uri, content, cts.Token);
+            var response = await EditorLinkHandler.SendAsync(Http, HttpMethod.Post, uri, content, DefaultRequestTimeout);
+            var body = (await response.Content.ReadAsStringAsync()).Trim();
             if (!response.IsSuccessStatusCode)
             {
+                onError?.Invoke(body.Length > 0 ? body : $"daemon returned HTTP {(int)response.StatusCode}");
                 return null;
             }
 
-            return (await response.Content.ReadAsStringAsync(cts.Token)).Trim();
+            return body;
         }
         catch
         {
