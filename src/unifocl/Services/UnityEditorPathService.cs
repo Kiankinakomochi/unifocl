@@ -274,6 +274,17 @@ internal static class UnityEditorPathService
         return null;
     }
 
+    /// <summary>
+    /// An Editor executable as the Unity CLI's <c>--editor-path</c> takes it: the <c>.app</c> bundle on
+    /// macOS, where the CLI refuses the executable inside it, and the path itself elsewhere.
+    /// </summary>
+    public static string ToUnityCliEditorPath(string editorPath)
+    {
+        const string bundleExecutableDirectory = ".app/Contents/MacOS/";
+        var index = editorPath.LastIndexOf(bundleExecutableDirectory, StringComparison.OrdinalIgnoreCase);
+        return index < 0 ? editorPath : editorPath[..(index + ".app".Length)];
+    }
+
     private static string? ResolveUnityHubRoot()
     {
         var fromEnv = Environment.GetEnvironmentVariable("UNITY_HUB_PATH");

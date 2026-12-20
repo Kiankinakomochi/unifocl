@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text;
 using System.Text.Json;
 
 /// <summary>
@@ -136,13 +137,28 @@ internal sealed class UnityCommandTransport : IPipelineTransport
     private static int GetInt(JsonElement element, string property) =>
         element.TryGetProperty(property, out var value) && value.TryGetInt32(out var number) ? number : 0;
 
+    /// <param name="TimedOut">
+    /// Whether the process was killed at the limit. The output then holds what it wrote before that.
+    /// </param>
     internal readonly record struct ProcessRun(int ExitCode, string Stdout, string Stderr, bool TimedOut);
 
+    // How long to wait for the output pipes to close once the process is gone. A program it started, such
+    // as Unity's compiler server, can inherit a pipe and hold it open for minutes.
+    private static readonly TimeSpan DrainLimit = TimeSpan.FromSeconds(5);
+
+    /// <summary>
+    /// Runs the Unity CLI to completion. At <paramref name="limit"/> or on cancellation the process is
+    /// killed together with everything it started, including an Editor.
+    /// </summary>
+    /// <param name="onStdoutLine">Receives each stdout line as it arrives, on a background thread.</param>
+    /// <param name="onStderrLine">Receives each stderr line as it arrives, on a background thread.</param>
     internal static async Task<ProcessRun> RunAsync(
         string fileName,
         IReadOnlyList<string> argv,
         TimeSpan limit,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Action<string>? onStdoutLine = null,
+        Action<string>? onStderrLine = null)
     {
         var startInfo = new ProcessStartInfo(fileName)
         {
@@ -162,14 +178,19 @@ internal sealed class UnityCommandTransport : IPipelineTransport
         startInfo.Environment["UNITY_NO_PAGER"] = "1";
         startInfo.Environment["NO_COLOR"] = "1";
 
+        cancellationToken.ThrowIfCancellationRequested();
         using var process = new Process { StartInfo = startInfo };
         process.Start();
         process.StandardInput.Close();
-        var stdout = process.StandardOutput.ReadToEndAsync(cancellationToken);
-        var stderr = process.StandardError.ReadToEndAsync(cancellationToken);
+        var stdout = new StringBuilder();
+        var stderr = new StringBuilder();
+        var pumps = Task.WhenAll(
+            PumpLinesAsync(process.StandardOutput, stdout, onStdoutLine),
+            PumpLinesAsync(process.StandardError, stderr, onStderrLine));
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(limit);
+        var timedOut = false;
         try
         {
             await process.WaitForExitAsync(timeout.Token);
@@ -185,10 +206,39 @@ internal sealed class UnityCommandTransport : IPipelineTransport
                 // Exited between the timeout and the kill.
             }
 
-            cancellationToken.ThrowIfCancellationRequested();
-            return new ProcessRun(-1, string.Empty, string.Empty, TimedOut: true);
+            timedOut = true;
         }
 
-        return new ProcessRun(process.ExitCode, await stdout, await stderr, TimedOut: false);
+        await Task.WhenAny(pumps, Task.Delay(DrainLimit, CancellationToken.None));
+        cancellationToken.ThrowIfCancellationRequested();
+        return new ProcessRun(timedOut ? -1 : process.ExitCode, Snapshot(stdout), Snapshot(stderr), timedOut);
+    }
+
+    private static async Task PumpLinesAsync(StreamReader reader, StringBuilder sink, Action<string>? onLine)
+    {
+        try
+        {
+            while (await reader.ReadLineAsync() is { } line)
+            {
+                lock (sink)
+                {
+                    sink.Append(line).Append('\n');
+                }
+
+                onLine?.Invoke(line);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException)
+        {
+            // The pipe was closed under the reader after the process ended; what was read is kept.
+        }
+    }
+
+    private static string Snapshot(StringBuilder sink)
+    {
+        lock (sink)
+        {
+            return sink.ToString();
+        }
     }
 }

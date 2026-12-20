@@ -96,7 +96,7 @@ internal sealed partial class DaemonControlService
         return true;
     }
 
-    private const string PipelineSetupHint =
+    internal const string PipelineSetupHint =
         "The project needs the com.unity.pipeline package and the unifocl Editor package (run /init), on Unity 6000.0 or later.";
 
     /// <summary>
@@ -148,7 +148,7 @@ internal sealed partial class DaemonControlService
     }
 
     /// <summary>Polls the bridge ping until the Editor answers, logging progress every 10 s.</summary>
-    private static async Task<bool> WaitForEditorLinkAsync(string projectPath, TimeSpan timeout, Action<string> log)
+    internal static async Task<bool> WaitForEditorLinkAsync(string projectPath, TimeSpan timeout, Action<string> log)
     {
         var startedAt = DateTime.UtcNow;
         var deadline = startedAt + timeout;

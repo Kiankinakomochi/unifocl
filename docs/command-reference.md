@@ -88,7 +88,7 @@ These commands manage your session, project loading, and configuration. In the i
 | `/time scale <float>` |  | Set `Time.timeScale` to speed up or slow down execution (e.g., `0.1` for slow motion, `2.0` for fast-forward). (SafeWrite) |
 | `/eval '<code>' [--declarations '<decl>'] [--timeout <ms>] [--dry-run]` | `/ev` | Evaluate a C# statement body in the Unity Editor context — snippet is taken verbatim (quotes/spaces safe); a bare expression is auto-returned (PrivilegedExec). |
 | `/validate <sub>` | `/val` | Run project validation checks (`scene-list`, `missing-scripts`, `packages`, `build-settings`, `asmdef`, `asset-refs`, `addressables`, `scripts`, `all`). |
-| `/test <sub>` |  | Run Unity tests (`list`, `run editmode`, `run playmode`, `flaky-report`), in the attached Editor or as a subprocess. |
+| `/test <sub>` |  | Run Unity tests (`list`, `run editmode`, `run playmode`, `flaky-report`), in the attached Editor or through `unity test`. |
 | `/diag <sub>` |  | Run project diagnostics (`script-defines`, `compile-errors`, `assembly-graph`, `scene-deps`, `prefab-deps`, `asset-size`, `import-hotspots`, `all`). All ops are read-only and require the daemon. See [`project-diagnostics.md`](project-diagnostics.md). |
 | `/playmode <start\|stop\|pause\|resume\|step>` |  | Control Unity Editor Play Mode. |
 | `/playmode start` |  | Enter Play Mode. Reports success once the Editor is in Play Mode; a refused start (compile errors, a script that cancels it) or a transition that does not finish within 120s fails with the reason. (PrivilegedExec) |
@@ -208,9 +208,9 @@ Interact directly with the active environment. Mutating operations run in the at
 | `addressable bulk add --folder <path> --group <name> [--type <T>]` |  | Add all matching assets in a folder to a group in one operation. |
 | `addressable bulk label --folder <path> --label <name> [--type <T>] [--remove]` |  | Add/remove labels for matching folder assets in one operation. |
 | `addressable analyze [--duplicate]` |  | Output structured Addressables analysis or duplicate dependency report. |
-| `test list` |  | List all available edit-mode tests (name + assembly). Uses the attached editor when open, otherwise a Unity subprocess. |
-| `test run editmode [--timeout <s>]` |  | Run all EditMode tests; uses the attached editor when open, otherwise a Unity subprocess. Returns structured JSON results. Default timeout 600s. |
-| `test run playmode [--timeout <s>]` |  | Run all PlayMode tests via Unity subprocess. May trigger player build. Default timeout 1800s. |
+| `test list` |  | List all available edit-mode tests (name + assembly). Uses the attached editor when open, otherwise opens a batchmode Editor for the listing and closes it again. |
+| `test run editmode [--timeout <s>]` |  | Run all EditMode tests; uses the attached editor when open, otherwise `unity test`. Returns structured JSON results. Default timeout 600s. |
+| `test run playmode [--timeout <s>]` |  | Run all PlayMode tests with `unity test`. May trigger player build. Default timeout 1800s. |
 | `diag script-defines` |  | Show scripting define symbols per build target group in project mode. |
 | `diag compile-errors` |  | Show compiler messages from last compilation pass in project mode. |
 | `diag assembly-graph` |  | Show asmdef-level assembly dependency graph in project mode. |
@@ -712,7 +712,7 @@ Full reference: [`validate-build-workflow.md`](validate-build-workflow.md)
 
 ## 14. Test Orchestration
 
-The `test` commands run Unity's built-in test runner as a **direct subprocess** — no daemon, no running editor required. This makes them safe to call from CI, parallel agent sessions, or any headless environment.
+The `test` commands run Unity's built-in test runner, in the attached Editor or through the official Unity CLI — no running editor required. This makes them usable from CI or any headless environment.
 
 ```
 /test list
@@ -748,7 +748,7 @@ Results come from the NUnit v3 XML file Unity writes to `Logs/unifocl-test/`. If
 **Agentic usage:**
 
 ```sh
-# List tests (no project open required)
+# List tests (opens and closes a batchmode Editor if none is open)
 unifocl exec "test list" --agentic --format json --project ./my-project
 
 # Run EditMode suite
@@ -760,9 +760,9 @@ unifocl exec "test run playmode --timeout 3600" --agentic --format json --projec
 
 ExecV2 operations: `test.list` (`SafeRead`), `test.run` (`PrivilegedExec` — requires approval on first call), `test.flaky-report` (`SafeRead`).
 
-**Execution paths:** with a project open, EditMode tests run **inside the attached editor** via `TestRunnerApi` — no second Unity, no lock conflict (requires `com.unity.test-framework`). With nothing attached, tests run as a Unity subprocess.
+**Execution paths:** with a project open, EditMode tests run **inside the attached editor** via `TestRunnerApi` — no second Unity, no lock conflict (requires `com.unity.test-framework`). With nothing attached, the official Unity CLI runs them (`unity test`). `test list` then opens a batchmode Editor through the Unity CLI and closes it afterwards, so it needs a project set up with `/init`.
 
-**Unity project lock:** the subprocess path launches its own Unity, and Unity refuses to open a project that is already open. This affects PlayMode always, and EditMode only when no daemon is attached. Quit the editor first (in host mode `/close` is enough; in bridge mode it is not — it leaves your GUI editor running), or target a separate clone or git worktree. unifocl detects a held lock up front and fails with a resolution hint instead of running.
+**Unity project lock:** `unity test` starts its own Unity, and Unity refuses to open a project that is already open. This affects PlayMode always, and EditMode only when no daemon is attached. Quit the editor first (in host mode `/close` is enough; in bridge mode it is not — it leaves your GUI editor running), or target a separate clone or git worktree. unifocl detects a held lock up front and fails with a resolution hint instead of running.
 
 Full reference: [`test-orchestration.md`](test-orchestration.md)
 
