@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.20.5 - 2026-12-20
+### Fixed
+- The prompt and the Project, Hierarchy and Inspector TUI headers now read `unifocl` instead of the legacy `UnityCLI` label, so they are no longer confused with Unity's own CLI.
+
 ## 3.20.4 - 2026-12-19
 ### Fixed
 - `/compile status` reports the last compile correctly after Unity reloads its scripts. It answered `succeeded: false` with empty times after every successful compile.
