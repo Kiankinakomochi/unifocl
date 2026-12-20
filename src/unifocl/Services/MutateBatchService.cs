@@ -475,18 +475,16 @@ internal sealed class MutateBatchService
         {
             try
             {
-                using var cts = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(10));
                 var json = JsonSerializer.Serialize(request, JsonOptions);
                 using var content = new StringContent(json, Encoding.UTF8, "application/json");
-                var response = await Http.PostAsync($"http://127.0.0.1:{port}/inspect", content, cts.Token);
-                if (!response.IsSuccessStatusCode)
-                {
-                    return null;
-                }
-
-                return (await response.Content.ReadAsStringAsync(cts.Token)).Trim();
+                var response = await EditorLinkHandler.SendAsync(
+                    Http, HttpMethod.Post, $"http://127.0.0.1:{port}/inspect", content, TimeSpan.FromSeconds(10));
+                var body = (await response.Content.ReadAsStringAsync()).Trim();
+                return response.IsSuccessStatusCode
+                    ? body
+                    : JsonSerializer.Serialize(new InspectorBatchMutationResponse(false, body, null), JsonOptions);
             }
-            catch when (attempt < 2)
+            catch when (attempt < 2 && !DaemonMutationActionCatalog.IsInspectorMutation(request.Action))
             {
                 await Task.Delay(180);
             }

@@ -212,7 +212,6 @@ internal static class CliDumpService
                              ?? session.FocusPath
                              ?? "/";
             using var http = EditorLinkHandler.CreateClient();
-            using var cts = new CancellationTokenSource(InspectorDumpRequestTimeout);
             var listPayload = JsonSerializer.Serialize(new
             {
                 action = "list-components",
@@ -223,16 +222,18 @@ internal static class CliDumpService
                 value = "",
                 query = ""
             });
-            using var listResponse = await http.PostAsync(
+            using var listResponse = await EditorLinkHandler.SendAsync(
+                http,
+                HttpMethod.Post,
                 $"http://127.0.0.1:{inspectorPort}/inspect",
                 new StringContent(listPayload, Encoding.UTF8, "application/json"),
-                cts.Token);
+                InspectorDumpRequestTimeout);
             if (!listResponse.IsSuccessStatusCode)
             {
                 return null;
             }
 
-            var listBody = await listResponse.Content.ReadAsStringAsync(cts.Token);
+            var listBody = await listResponse.Content.ReadAsStringAsync();
             using var listDoc = JsonDocument.Parse(listBody);
             if (!listDoc.RootElement.TryGetProperty("components", out var components))
             {
@@ -254,14 +255,16 @@ internal static class CliDumpService
                     value = "",
                     query = ""
                 });
-                using var fieldResponse = await http.PostAsync(
+                using var fieldResponse = await EditorLinkHandler.SendAsync(
+                    http,
+                    HttpMethod.Post,
                     $"http://127.0.0.1:{inspectorPort}/inspect",
                     new StringContent(fieldsPayload, Encoding.UTF8, "application/json"),
-                    cts.Token);
+                    InspectorDumpRequestTimeout);
                 var fields = Array.Empty<object>();
                 if (fieldResponse.IsSuccessStatusCode)
                 {
-                    var fieldsBody = await fieldResponse.Content.ReadAsStringAsync(cts.Token);
+                    var fieldsBody = await fieldResponse.Content.ReadAsStringAsync();
                     using var fieldsDoc = JsonDocument.Parse(fieldsBody);
                     if (fieldsDoc.RootElement.TryGetProperty("fields", out var fieldsElement))
                     {

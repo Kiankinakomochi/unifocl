@@ -12,11 +12,26 @@ using System.Text.Json;
 /// <param name="ExitCode">
 /// The Unity CLI's exit code, when the transport reports one (<c>unity command</c> does, MCP does not).
 /// </param>
-internal sealed record PipelineCallResult(bool Ok, JsonElement? Result, string? Error, int? ExitCode)
+/// <param name="FailureKind">
+/// Whether the Editor got the command, when <paramref name="Ok"/> is false.
+/// </param>
+internal sealed record PipelineCallResult(
+    bool Ok,
+    JsonElement? Result,
+    string? Error,
+    int? ExitCode,
+    PipelineFailureKind FailureKind = PipelineFailureKind.Other)
 {
     public static PipelineCallResult Success(JsonElement? result, int? exitCode = 0) => new(true, result, null, exitCode);
 
-    public static PipelineCallResult Failure(string error, int? exitCode = null) => new(false, null, error, exitCode);
+    public static PipelineCallResult Failure(
+        string error,
+        int? exitCode = null,
+        PipelineFailureKind kind = PipelineFailureKind.Other) => new(false, null, error, exitCode, kind);
+
+    /// <summary>A failure the Unity CLI reported, with the kind its text tells.</summary>
+    public static PipelineCallResult CliFailure(string error, int? exitCode = null) =>
+        Failure(error, exitCode, PipelineFailureClassifier.Classify(error));
 }
 
 /// <summary>A running Unity Editor whose Pipeline server the Unity CLI can reach.</summary>

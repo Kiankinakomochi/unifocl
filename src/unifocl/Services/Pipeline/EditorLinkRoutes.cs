@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Web;
 
 /// <summary>
@@ -12,7 +13,17 @@ internal sealed record EditorLinkRoute(
     string Command,
     IReadOnlyDictionary<string, object?> Args,
     TimeSpan Timeout,
-    EditorLinkReply Reply);
+    EditorLinkReply Reply)
+{
+    /// <summary>
+    /// Whether the request asks if the Editor answers right now. Such a request is never held back while
+    /// the Editor reloads scripts.
+    /// </summary>
+    public bool IsProbe => Command == "ping";
+
+    /// <summary>Whether running the command a second time changes nothing (<see cref="EditorLinkRoutes.IsResendSafe"/>).</summary>
+    public bool IsResendSafe => EditorLinkRoutes.IsResendSafe(Command, Args);
+}
 
 internal enum EditorLinkReply
 {
@@ -45,6 +56,48 @@ internal static class EditorLinkRoutes
     private static readonly TimeSpan Long = TimeSpan.FromSeconds(600);
 
     private static readonly Dictionary<string, object?> NoArgs = new();
+
+    // Commands that only read, or that end in the same state however often they run.
+    private static readonly HashSet<string> ResendSafeCommands = new(StringComparer.Ordinal)
+    {
+        "ping", "hierarchy_snapshot", "hierarchy_find", "project_command_status",
+        "mutation_status", "mutation_result", "mutation_cancel",
+        "build_status", "build_log", "compile_status", "asset_index",
+        "runtime_targets", "runtime_status", "runtime_manifest",
+        "runtime_job_status", "runtime_job_list", "runtime_watch_list",
+    };
+
+    /// <summary>
+    /// Whether <paramref name="command"/> may be sent again when its reply was lost and it may have run.
+    /// </summary>
+    /// <remarks>
+    /// <c>mutation_submit</c> may when its payload names the request: the Editor keeps submitted requests
+    /// on disk and answers a known <c>requestId</c> without queueing it again.
+    /// </remarks>
+    public static bool IsResendSafe(string command, IReadOnlyDictionary<string, object?> args) =>
+        ResendSafeCommands.Contains(command)
+        || (command == "mutation_submit" && HasRequestId(args.GetValueOrDefault("payload") as string));
+
+    private static bool HasRequestId(string? payload)
+    {
+        if (string.IsNullOrWhiteSpace(payload))
+        {
+            return false;
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(payload);
+            return document.RootElement.ValueKind == JsonValueKind.Object
+                   && document.RootElement.TryGetProperty("requestId", out var id)
+                   && id.ValueKind == JsonValueKind.String
+                   && !string.IsNullOrWhiteSpace(id.GetString());
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
 
     public static EditorLinkRoute? Resolve(string method, string path, string? query, string? body)
     {

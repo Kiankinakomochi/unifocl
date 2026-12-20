@@ -39,7 +39,7 @@ internal sealed class UnityCommandTransport : IPipelineTransport
 
         return run.ExitCode == 0
             ? PipelineCallResult.Success(PipelineOutput.ParseResult(run.Stdout))
-            : PipelineCallResult.Failure(
+            : PipelineCallResult.CliFailure(
                 PipelineOutput.ParseError(run.Stderr, $"`unity command {group} {name}` exited with {run.ExitCode}."),
                 run.ExitCode);
     }
