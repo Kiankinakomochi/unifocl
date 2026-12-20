@@ -458,19 +458,14 @@ internal sealed partial class DaemonControlService
 
     public static bool IsUnityClientActiveForProject(string projectPath)
     {
-        var lockFile = Path.Combine(projectPath, "Temp", "UnityLockfile");
-        if (!File.Exists(lockFile))
-        {
-            return false;
-        }
-
         try
         {
-            return UnityProcessLocator.IsEditorRunningForProject(projectPath);
+            return UnityProjectLock.IsHeld(projectPath);
         }
-        catch
+        catch (UnauthorizedAccessException)
         {
-            return false;
+            // The lock cannot be probed. Waiting for an Editor that may be there beats opening a second one.
+            return UnityProcessLocator.IsEditorRunningForProject(projectPath);
         }
     }
 
