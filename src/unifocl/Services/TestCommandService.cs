@@ -773,7 +773,7 @@ internal sealed class TestCommandService
             return new TestRunOutcome(
                 false,
                 empty with { DurationMs = stopwatch.Elapsed.TotalMilliseconds },
-                BuildFailureMessage(run, logFile));
+                BuildFailureMessage(run, result, logFile));
         }
 
         AppendToHistory(projectPath, platform, result, resultsFile);
@@ -800,14 +800,16 @@ internal sealed class TestCommandService
     ];
 
     /// <summary>
-    /// Whether the run has a verdict to report. Failing tests are one: <c>unity test</c> exits 8 for them.
-    /// After any other failure, such as a timeout, a results file with no tests in it says nothing about
-    /// the suite, so it must not pass as an empty run.
+    /// Whether the run has a verdict to report. <c>unity test</c> exits 0 when all tests passed and 8 when
+    /// some failed. After anything else, such as a timeout, a results file can cover only part of the
+    /// suite, so it must not pass as a result. Neither must exit 8 with results that show no failure.
     /// </summary>
     internal static bool IsCompletedRun(
         UnityCommandTransport.ProcessRun run,
         [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] TestRunResult? result) =>
-        result is not null && (result.Total > 0 || (!run.TimedOut && run.ExitCode == UnityCliSuccess));
+        result is not null
+        && !run.TimedOut
+        && (run.ExitCode == UnityCliSuccess || (run.ExitCode == UnityCliTestsFailed && result.Failed > 0));
 
     /// <summary>
     /// Shared list path for the CLI and ExecV2 entry points when no Editor has the project open.
@@ -997,7 +999,8 @@ internal sealed class TestCommandService
     /// Turns a run without a verdict into an actionable message. <c>unity test</c> streams the Editor log
     /// to stderr and reports its own error in the JSON document on stdout.
     /// </summary>
-    internal static string BuildFailureMessage(UnityCommandTransport.ProcessRun run, string logFile)
+    /// <param name="result">What the run wrote before it ended, if anything. Only its counts are mentioned.</param>
+    internal static string BuildFailureMessage(UnityCommandTransport.ProcessRun run, TestRunResult? result, string logFile)
     {
         UnityEditorLifecycle.TryParseEnvelope(run.Stdout, out _, out _, out _, out var cliError);
         if (MentionsProjectLock(run.Stdout, run.Stderr))
@@ -1005,14 +1008,24 @@ internal sealed class TestCommandService
             return ProjectLockedMessage;
         }
 
+        var partialResults = result is { Total: > 0 }
+            ? $" (incomplete results: total={result.Total} passed={result.Passed} failed={result.Failed} skipped={result.Skipped})"
+            : string.Empty;
         if (run.TimedOut || run.ExitCode == UnityCliTimedOut)
         {
-            return WithDetail("Unity was killed after exceeding the timeout", ExtractFailureDetail(string.Empty, run.Stderr), logFile);
+            return WithDetail($"Unity was killed after exceeding the timeout{partialResults}", ExtractFailureDetail(string.Empty, run.Stderr), logFile);
         }
 
-        var reason = run.ExitCode is UnityCliSuccess or UnityCliTestsFailed
-            ? $"`unity test` exited with code {run.ExitCode} but left no readable test results"
-            : $"`unity test` exited with code {run.ExitCode} without producing test output";
+        var reason = (run.ExitCode, result) switch
+        {
+            (UnityCliTestsFailed, not null) =>
+                $"`unity test` exited with code {run.ExitCode}, which means that tests failed, but the results show no failure "
+                + $"(total={result.Total} passed={result.Passed} failed={result.Failed} skipped={result.Skipped})",
+            (UnityCliSuccess or UnityCliTestsFailed, _) =>
+                $"`unity test` exited with code {run.ExitCode} but left no readable test results",
+            (_, { Total: > 0 }) => $"`unity test` exited with code {run.ExitCode} before the run was complete{partialResults}",
+            _ => $"`unity test` exited with code {run.ExitCode} without producing test output",
+        };
         if (!string.IsNullOrWhiteSpace(cliError))
         {
             reason = $"{reason} ({cliError.Trim()})";

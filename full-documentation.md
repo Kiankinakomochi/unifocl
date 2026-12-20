@@ -3403,7 +3403,9 @@ In those cases unifocl probes the lock before launching and fails immediately wi
 | Editor never reports completion (in-editor) | `error` after the timeout, suggesting a domain reload aborted the run |
 | Project open in another Unity (`unity test`) | `error` naming the lock, with resolution steps |
 | Unity crashes / XML missing (`unity test`) | `error` with the Unity CLI's exit code and message, plus the compile errors or the end of the Editor log |
-| Timeout (`unity test`) | Unity killed; partial XML is reported if written, otherwise `error` |
+| Timeout (`unity test`) | Unity killed, then `error`. Counts from a partial XML are mentioned in the message only |
+| Any other exit code than 0 or 8 (`unity test`) | `error`, even if a results file was written. Such a run is not added to the flaky-test history |
+| Exit code 8, but the results show no failure (`unity test`) | `error` |
 | No editor found for the project | `error` with resolution hint |
 | Unity CLI not installed | `error` with install hint |
 

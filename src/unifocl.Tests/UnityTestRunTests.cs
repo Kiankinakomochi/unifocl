@@ -52,7 +52,13 @@ public class UnityTestRunTests
     [InlineData(0, false, 3, 0, true)]   // all passed
     [InlineData(8, false, 3, 1, true)]   // failing tests are a verdict, not an error
     [InlineData(0, false, 0, 0, true)]   // a project without tests
-    [InlineData(14, false, 3, 0, true)]  // results were written before the Editor was stopped
+    [InlineData(0, false, 3, 1, true)]   // the results decide that this one is not a pass
+    [InlineData(8, false, 3, 0, false)]  // the CLI says tests failed, the results do not show it
+    [InlineData(14, false, 3, 0, false)] // timed out with results that look like a pass
+    [InlineData(14, false, 3, 1, false)]
+    [InlineData(-1, true, 3, 0, false)]
+    [InlineData(6, false, 3, 0, false)]
+    [InlineData(143, false, 3, 0, false)]
     [InlineData(14, false, 0, 0, false)] // stopped with a truncated results file
     [InlineData(6, false, 0, 0, false)]
     [InlineData(8, false, 0, 0, false)]
@@ -75,12 +81,32 @@ public class UnityTestRunTests
     public void TimeoutsSayThatUnityWasKilled()
     {
         var byCli = TestCommandService.BuildFailureMessage(
-            Run(14, """{"success":false,"errors":[{"code":"TEST_TIMED_OUT","message":"timed out"}]}""", "Entering Playmode"), Log);
+            Run(14, """{"success":false,"errors":[{"code":"TEST_TIMED_OUT","message":"timed out"}]}""", "Entering Playmode"), null, Log);
         Assert.StartsWith("Unity was killed after exceeding the timeout", byCli);
         Assert.Contains("Entering Playmode", byCli);
         Assert.Contains(Log, byCli);
 
-        Assert.StartsWith("Unity was killed after exceeding the timeout", TestCommandService.BuildFailureMessage(Run(-1, timedOut: true), Log));
+        Assert.StartsWith("Unity was killed after exceeding the timeout", TestCommandService.BuildFailureMessage(Run(-1, timedOut: true), null, Log));
+    }
+
+    [Theory]
+    [InlineData(14, false, "Unity was killed after exceeding the timeout")]
+    [InlineData(-1, true, "Unity was killed after exceeding the timeout")]
+    [InlineData(6, false, "`unity test` exited with code 6 before the run was complete")]
+    public void InterruptedRunsMentionTheCountsOfIncompleteResults(int exitCode, bool timedOut, string expectedStart)
+    {
+        var message = TestCommandService.BuildFailureMessage(Run(exitCode, timedOut: timedOut), Result(3), Log);
+
+        Assert.StartsWith($"{expectedStart} (incomplete results: total=3 passed=3 failed=0 skipped=0)", message);
+    }
+
+    [Fact]
+    public void TestsFailedWithoutAFailureInTheResultsIsExplained()
+    {
+        var message = TestCommandService.BuildFailureMessage(Run(8), Result(3), Log);
+
+        Assert.Contains("exited with code 8", message);
+        Assert.Contains("the results show no failure (total=3 passed=3 failed=0 skipped=0)", message);
     }
 
     [Fact]
@@ -91,6 +117,7 @@ public class UnityTestRunTests
                 6,
                 """{"success":false,"errors":[{"code":"TEST_RUN_ERROR","message":"Unity process exited with code 1."}]}""",
                 "Assets/A.cs(1,2): error CS1002: ; expected\nScripts have compiler errors.\n[usbmuxd] Listen thread exiting\n"),
+            null,
             Log);
 
         Assert.Contains("code 6", message);
@@ -104,7 +131,7 @@ public class UnityTestRunTests
     [InlineData("", "Multiple Unity instances cannot open the same project.")]
     public void AnOpenProjectIsReportedAsTheLock(string stdout, string stderr)
     {
-        Assert.Contains("already has this project open", TestCommandService.BuildFailureMessage(Run(6, stdout, stderr), Log));
+        Assert.Contains("already has this project open", TestCommandService.BuildFailureMessage(Run(6, stdout, stderr), null, Log));
     }
 
     [Fact]

@@ -10,3 +10,4 @@ bump: minor
 ### Fixed
 - `/test list` without an attached Editor passed `-listTests`, which the Test Framework does not have, so it could run the EditMode tests instead of listing them.
 - Installing Windows build support on macOS asked for an IL2CPP module that Unity offers only on Windows. unifocl now picks a module the machine offers.
+- `/test run` without an attached Editor no longer reports a pass from the partial results of an interrupted run, such as one stopped by the timeout. It is an error, and the run stays out of the flaky-test history.
