@@ -22,7 +22,7 @@ internal sealed class DiagCommandService
     {
         if (session.Mode != CliMode.Project || string.IsNullOrWhiteSpace(session.CurrentProjectPath))
         {
-            log("[yellow]diag[/]: open a project first with /open");
+            log("[red]error[/]: diag: open a project first with /open");
             return;
         }
 
@@ -71,7 +71,7 @@ internal sealed class DiagCommandService
     {
         if (DaemonControlService.GetPort(session) is not int port)
         {
-            log("[yellow]diag[/]: daemon not running — start with /open");
+            log("[red]error[/]: diag: daemon not running — start with /open");
             return;
         }
 

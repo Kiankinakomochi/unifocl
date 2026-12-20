@@ -75,6 +75,43 @@ public class AgenticExitCodeTests
         Assert.Equal(2, exitCode);
     }
 
+    // ── commands that need an open project or a running Editor ───────────────
+
+    private static CliSessionState SessionWithoutEditor() =>
+        new() { Mode = CliMode.Project, CurrentProjectPath = Path.Combine(Path.GetTempPath(), "unifocl-no-editor") };
+
+    [Fact]
+    public async Task CommandsWithoutARunningEditor_ExitNonZero()
+    {
+        var runtime = new DaemonRuntime(Path.Combine(Path.GetTempPath(), "unifocl-no-editor-runtime"));
+        var control = new DaemonControlService();
+        var commands = new Dictionary<string, Func<Action<string>, Task>>
+        {
+            ["playmode"] = log => new RuntimeCommandService().HandlePlaymodeCommandAsync("/playmode start", SessionWithoutEditor(), log),
+            ["diag"] = log => new DiagCommandService().HandleDiagCommandAsync("/diag compile-errors", SessionWithoutEditor(), control, runtime, log),
+            ["validate"] = log => new ValidateCommandService().HandleValidateCommandAsync("/validate scene-list", SessionWithoutEditor(), control, runtime, log),
+        };
+
+        foreach (var (name, run) in commands)
+        {
+            var logs = new List<string>();
+            await run(logs.Add);
+
+            var (errors, exitCode) = Classify([.. logs]);
+            Assert.True(exitCode == 3, $"{name} exited {exitCode}: {string.Join(" | ", logs)}");
+            Assert.Equal("E_UNITY_API", Assert.Single(errors).Code);
+        }
+    }
+
+    [Fact]
+    public void EvalWithoutARunningEditor_ReportsModeInvalid()
+    {
+        var (errors, exitCode) = Classify("[red]error[/]: eval: daemon is not attached — open a project first with /open");
+
+        Assert.Equal("E_MODE_INVALID", Assert.Single(errors).Code);
+        Assert.Equal(2, exitCode);
+    }
+
     // ── lines that only pass text on ─────────────────────────────────────────
 
     [Theory]

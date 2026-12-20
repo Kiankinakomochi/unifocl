@@ -830,7 +830,7 @@ internal sealed partial class RuntimeCommandService
     {
         if (DaemonControlService.GetPort(session) is not int port)
         {
-            log($"[yellow]{label}[/]: daemon not running — start with /open");
+            log($"[red]error[/]: {label}: daemon not running — start with /open");
             return;
         }
 
@@ -868,7 +868,7 @@ internal sealed partial class RuntimeCommandService
     {
         if (DaemonControlService.GetPort(session) is not int port)
         {
-            log($"[yellow]{label}[/]: daemon not running — start with /open");
+            log($"[red]error[/]: {label}: daemon not running — start with /open");
             return;
         }
 
