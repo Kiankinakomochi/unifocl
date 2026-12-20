@@ -92,7 +92,7 @@ internal sealed partial class HierarchyTui
     {
         if (string.IsNullOrWhiteSpace(session.CurrentProjectPath))
         {
-            log("[yellow]hierarchy[/]: open a project first with /open");
+            log("[red]error[/]: hierarchy: open a project first with /open");
             return;
         }
 
@@ -104,7 +104,7 @@ internal sealed partial class HierarchyTui
 
         if (DaemonControlService.GetPort(session) is not int port)
         {
-            log("[red]hierarchy[/]: daemon is not attached");
+            log("[red]error[/]: hierarchy: daemon is not attached");
             return;
         }
 
@@ -260,7 +260,7 @@ internal sealed partial class HierarchyTui
     {
         if (string.IsNullOrWhiteSpace(session.CurrentProjectPath))
         {
-            log("[yellow]hierarchy[/]: open a project first with /open");
+            log("[red]error[/]: hierarchy: open a project first with /open");
             return true;
         }
 
@@ -272,7 +272,7 @@ internal sealed partial class HierarchyTui
 
         if (DaemonControlService.GetPort(session) is not int port)
         {
-            log("[red]hierarchy[/]: daemon is not attached");
+            log("[red]error[/]: hierarchy: daemon is not attached");
             return true;
         }
 

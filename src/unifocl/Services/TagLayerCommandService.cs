@@ -18,7 +18,7 @@ internal sealed class TagLayerCommandService
     {
         if (session.Mode != CliMode.Project || string.IsNullOrWhiteSpace(session.CurrentProjectPath))
         {
-            log("[yellow]tag[/]: open a project first with /open");
+            log("[red]error[/]: tag: open a project first with /open");
             return;
         }
 
@@ -63,7 +63,7 @@ internal sealed class TagLayerCommandService
     {
         if (session.Mode != CliMode.Project || string.IsNullOrWhiteSpace(session.CurrentProjectPath))
         {
-            log("[yellow]layer[/]: open a project first with /open");
+            log("[red]error[/]: layer: open a project first with /open");
             return;
         }
 
@@ -125,7 +125,7 @@ internal sealed class TagLayerCommandService
     {
         if (DaemonControlService.GetPort(session) is not int port)
         {
-            log("[yellow]tag[/]: daemon not running — start with /open");
+            log("[red]error[/]: tag: daemon not running — start with /open");
             return;
         }
 
@@ -163,7 +163,7 @@ internal sealed class TagLayerCommandService
     {
         if (DaemonControlService.GetPort(session) is not int port)
         {
-            log("[yellow]tag[/]: daemon not running — start with /open");
+            log("[red]error[/]: tag: daemon not running — start with /open");
             return;
         }
 
@@ -184,7 +184,7 @@ internal sealed class TagLayerCommandService
     {
         if (DaemonControlService.GetPort(session) is not int port)
         {
-            log("[yellow]tag[/]: daemon not running — start with /open");
+            log("[red]error[/]: tag: daemon not running — start with /open");
             return;
         }
 
@@ -207,7 +207,7 @@ internal sealed class TagLayerCommandService
     {
         if (DaemonControlService.GetPort(session) is not int port)
         {
-            log("[yellow]layer[/]: daemon not running — start with /open");
+            log("[red]error[/]: layer: daemon not running — start with /open");
             return;
         }
 
@@ -245,7 +245,7 @@ internal sealed class TagLayerCommandService
     {
         if (DaemonControlService.GetPort(session) is not int port)
         {
-            log("[yellow]layer[/]: daemon not running — start with /open");
+            log("[red]error[/]: layer: daemon not running — start with /open");
             return;
         }
 
@@ -276,7 +276,7 @@ internal sealed class TagLayerCommandService
     {
         if (DaemonControlService.GetPort(session) is not int port)
         {
-            log("[yellow]layer[/]: daemon not running — start with /open");
+            log("[red]error[/]: layer: daemon not running — start with /open");
             return;
         }
 
@@ -297,7 +297,7 @@ internal sealed class TagLayerCommandService
     {
         if (DaemonControlService.GetPort(session) is not int port)
         {
-            log("[yellow]layer[/]: daemon not running — start with /open");
+            log("[red]error[/]: layer: daemon not running — start with /open");
             return;
         }
 

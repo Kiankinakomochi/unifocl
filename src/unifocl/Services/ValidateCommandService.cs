@@ -20,7 +20,7 @@ internal sealed class ValidateCommandService
     {
         if (session.Mode != CliMode.Project || string.IsNullOrWhiteSpace(session.CurrentProjectPath))
         {
-            log("[yellow]validate[/]: open a project first with /open");
+            log("[red]error[/]: validate: open a project first with /open");
             return;
         }
 
@@ -77,7 +77,7 @@ internal sealed class ValidateCommandService
     {
         if (DaemonControlService.GetPort(session) is not int port)
         {
-            log($"[yellow]validate[/]: daemon not running — start with /open");
+            log($"[red]error[/]: validate: daemon not running — start with /open");
             return;
         }
 

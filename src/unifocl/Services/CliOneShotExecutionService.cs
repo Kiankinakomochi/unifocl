@@ -635,7 +635,7 @@ internal static class CliOneShotExecutionService
         {
             if (session.Mode != CliMode.Project || string.IsNullOrWhiteSpace(session.CurrentProjectPath))
             {
-                CliLogService.AppendLog(streamLog, "[yellow]mode[/]: open a project first with /open");
+                CliLogService.AppendLog(streamLog, "[red]error[/]: mode: open a project first with /open");
                 return;
             }
 
@@ -769,7 +769,7 @@ internal static class CliOneShotExecutionService
         {
             if (session.Mode != CliMode.Project || string.IsNullOrWhiteSpace(session.CurrentProjectPath))
             {
-                CliLogService.AppendLog(streamLog, "[yellow]mode[/]: open a project first with /open");
+                CliLogService.AppendLog(streamLog, "[red]error[/]: mode: open a project first with /open");
                 return;
             }
 
@@ -783,7 +783,7 @@ internal static class CliOneShotExecutionService
         {
             if (session.Mode != CliMode.Project || string.IsNullOrWhiteSpace(session.CurrentProjectPath))
             {
-                CliLogService.AppendLog(streamLog, "[yellow]mode[/]: open a project first with /open");
+                CliLogService.AppendLog(streamLog, "[red]error[/]: mode: open a project first with /open");
                 return;
             }
 
@@ -802,7 +802,7 @@ internal static class CliOneShotExecutionService
         {
             if (session.Mode != CliMode.Project || string.IsNullOrWhiteSpace(session.CurrentProjectPath))
             {
-                CliLogService.AppendLog(streamLog, "[yellow]mode[/]: open a project first with /open");
+                CliLogService.AppendLog(streamLog, "[red]error[/]: mode: open a project first with /open");
                 return;
             }
 
@@ -827,7 +827,7 @@ internal static class CliOneShotExecutionService
         {
             if (session.Mode != CliMode.Project || string.IsNullOrWhiteSpace(session.CurrentProjectPath))
             {
-                CliLogService.AppendLog(streamLog, "[yellow]mode[/]: open a project first with /open");
+                CliLogService.AppendLog(streamLog, "[red]error[/]: mode: open a project first with /open");
                 return;
             }
 
@@ -852,7 +852,7 @@ internal static class CliOneShotExecutionService
         {
             if (session.Mode != CliMode.Project || string.IsNullOrWhiteSpace(session.CurrentProjectPath))
             {
-                CliLogService.AppendLog(streamLog, "[yellow]mode[/]: open a project first with /open");
+                CliLogService.AppendLog(streamLog, "[red]error[/]: mode: open a project first with /open");
                 return;
             }
 
@@ -877,7 +877,7 @@ internal static class CliOneShotExecutionService
         {
             if (session.Mode != CliMode.Project || string.IsNullOrWhiteSpace(session.CurrentProjectPath))
             {
-                CliLogService.AppendLog(streamLog, "[yellow]mode[/]: open a project first with /open");
+                CliLogService.AppendLog(streamLog, "[red]error[/]: mode: open a project first with /open");
                 return;
             }
 
@@ -902,7 +902,7 @@ internal static class CliOneShotExecutionService
         {
             if (session.Mode != CliMode.Project || string.IsNullOrWhiteSpace(session.CurrentProjectPath))
             {
-                CliLogService.AppendLog(streamLog, "[yellow]mode[/]: open a project first with /open");
+                CliLogService.AppendLog(streamLog, "[red]error[/]: mode: open a project first with /open");
                 return;
             }
 
@@ -927,7 +927,7 @@ internal static class CliOneShotExecutionService
         {
             if (session.Mode != CliMode.Project || string.IsNullOrWhiteSpace(session.CurrentProjectPath))
             {
-                CliLogService.AppendLog(streamLog, "[yellow]mode[/]: open a project first with /open");
+                CliLogService.AppendLog(streamLog, "[red]error[/]: mode: open a project first with /open");
                 return;
             }
 
@@ -952,7 +952,7 @@ internal static class CliOneShotExecutionService
         {
             if (session.Mode != CliMode.Project || string.IsNullOrWhiteSpace(session.CurrentProjectPath))
             {
-                CliLogService.AppendLog(streamLog, "[yellow]mode[/]: open a project first with /open");
+                CliLogService.AppendLog(streamLog, "[red]error[/]: mode: open a project first with /open");
                 return;
             }
 
@@ -977,7 +977,7 @@ internal static class CliOneShotExecutionService
         {
             if (session.Mode != CliMode.Project || string.IsNullOrWhiteSpace(session.CurrentProjectPath))
             {
-                CliLogService.AppendLog(streamLog, "[yellow]mode[/]: open a project first with /open");
+                CliLogService.AppendLog(streamLog, "[red]error[/]: mode: open a project first with /open");
                 return;
             }
 
@@ -998,7 +998,7 @@ internal static class CliOneShotExecutionService
         {
             if (session.Mode != CliMode.Project || string.IsNullOrWhiteSpace(session.CurrentProjectPath))
             {
-                CliLogService.AppendLog(streamLog, "[yellow]mode[/]: open a project first with /open");
+                CliLogService.AppendLog(streamLog, "[red]error[/]: mode: open a project first with /open");
                 return;
             }
 
@@ -1234,7 +1234,7 @@ internal static class CliOneShotExecutionService
 
         if (DaemonControlService.GetPort(session) is not int port)
         {
-            CliLogService.AppendLog(streamLog, "[yellow]eval[/]: daemon is not attached — open a project first with /open");
+            CliLogService.AppendLog(streamLog, "[red]error[/]: eval: daemon is not attached — open a project first with /open");
             return;
         }
 

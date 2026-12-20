@@ -586,7 +586,7 @@ try
         {
             if (session.Mode != CliMode.Project || string.IsNullOrWhiteSpace(session.CurrentProjectPath))
             {
-                CliLogService.AppendLog(streamLog, "[yellow]mode[/]: open a project first with /open");
+                CliLogService.AppendLog(streamLog, "[red]error[/]: mode: open a project first with /open");
                 continue;
             }
 
@@ -606,7 +606,7 @@ try
         {
             if (session.Mode != CliMode.Project || string.IsNullOrWhiteSpace(session.CurrentProjectPath))
             {
-                CliLogService.AppendLog(streamLog, "[yellow]mode[/]: open a project first with /open");
+                CliLogService.AppendLog(streamLog, "[red]error[/]: mode: open a project first with /open");
                 continue;
             }
 
@@ -631,7 +631,7 @@ try
         {
             if (session.Mode != CliMode.Project || string.IsNullOrWhiteSpace(session.CurrentProjectPath))
             {
-                CliLogService.AppendLog(streamLog, "[yellow]mode[/]: open a project first with /open");
+                CliLogService.AppendLog(streamLog, "[red]error[/]: mode: open a project first with /open");
                 continue;
             }
 
@@ -864,7 +864,7 @@ try
         {
             if (session.Mode != CliMode.Project || string.IsNullOrWhiteSpace(session.CurrentProjectPath))
             {
-                CliLogService.AppendLog(streamLog, "[yellow]mode[/]: open a project first with /open");
+                CliLogService.AppendLog(streamLog, "[red]error[/]: mode: open a project first with /open");
                 continue;
             }
 

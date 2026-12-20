@@ -24,7 +24,7 @@ internal sealed partial class ProjectViewService
 
         if (DaemonControlService.GetPort(session) is not int port)
         {
-            outputs.Add("[x] daemon is not attached");
+            outputs.Add("[red]error[/]: runtime: daemon is not attached — open a project first with /open");
             return true;
         }
 

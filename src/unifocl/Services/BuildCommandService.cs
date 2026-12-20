@@ -31,7 +31,7 @@ internal sealed class BuildCommandService
     {
         if (session.Mode != CliMode.Project || string.IsNullOrWhiteSpace(session.CurrentProjectPath))
         {
-            log("[yellow]mode[/]: open a project first with /open");
+            log("[red]error[/]: mode: open a project first with /open");
             return;
         }
 
@@ -1537,7 +1537,7 @@ internal sealed class BuildCommandService
     {
         if (DaemonControlService.GetPort(session) is not int port)
         {
-            log("[yellow]build[/]: artifact-metadata — daemon not running");
+            log("[red]error[/]: build: artifact-metadata: daemon not running — start with /open");
             return;
         }
 
@@ -1559,7 +1559,7 @@ internal sealed class BuildCommandService
     {
         if (DaemonControlService.GetPort(session) is not int port)
         {
-            log("[yellow]build[/]: failure-classify — daemon not running");
+            log("[red]error[/]: build: failure-classify: daemon not running — start with /open");
             return;
         }
 
