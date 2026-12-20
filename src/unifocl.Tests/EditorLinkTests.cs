@@ -21,6 +21,7 @@ public class EditorLinkTests
     [InlineData("GET", "/build/status", "build_status")]
     [InlineData("GET", "/build/log", "build_log")]
     [InlineData("GET", "/compile/status", "compile_status")]
+    [InlineData("GET", "/playmode/state", "playmode_state")]
     [InlineData("GET", "/asset-index", "asset_index")]
     [InlineData("GET", "/runtime/targets", "runtime_targets")]
     [InlineData("POST", "/runtime/attach", "runtime_attach")]

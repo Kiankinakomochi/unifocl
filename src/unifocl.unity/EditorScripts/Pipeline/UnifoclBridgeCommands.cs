@@ -132,6 +132,12 @@ namespace UniFocl.EditorBridge.Pipeline
         internal static ExitCode CompileStatus(CommandContext cmd) =>
             Reply(cmd, DaemonProjectService.GetCompilationStatusPayload());
 
+        // On the main thread, unlike its neighbours: an answer then means no transition is being carried out.
+        [CliCommand(Group, "playmode_state", "unifocl CLI link: whether the Editor is in Play Mode or changing to or from it",
+            Effect = CommandEffect.ReadOnly)]
+        internal static ExitCode PlaymodeState(CommandContext cmd) =>
+            Reply(cmd, DaemonProjectService.GetPlaymodeStatePayload());
+
         [CliCommand(Group, "asset_index", "unifocl CLI link: the project's asset index, or nothing new since a known revision",
             Effect = CommandEffect.ReadOnly, MainThreadRequired = false)]
         internal static ExitCode AssetIndex(CommandContext cmd, [CliArg("revision", "Revision the caller already holds; 0 for a full index")] int revision = 0)

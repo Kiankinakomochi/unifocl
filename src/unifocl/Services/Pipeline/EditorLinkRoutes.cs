@@ -84,6 +84,7 @@ internal static class EditorLinkRoutes
 
             (true, _, "/build/status") => Json("build_status"),
             (true, _, "/compile/status") => Json("compile_status"),
+            (true, _, "/playmode/state") => Json("playmode_state"),
             (true, _, "/build/log") => Json("build_log", new Dictionary<string, object?>
             {
                 ["offset"] = long.TryParse(parameters["offset"], out var offset) ? offset : 0L,

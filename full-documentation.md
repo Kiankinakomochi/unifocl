@@ -851,8 +851,8 @@ These commands manage your session, project loading, and configuration. In the i
 | `/test <sub>` |  | Run Unity tests (`list`, `run editmode`, `run playmode`, `flaky-report`), in the attached Editor or as a subprocess. |
 | `/diag <sub>` |  | Run project diagnostics (`script-defines`, `compile-errors`, `assembly-graph`, `scene-deps`, `prefab-deps`, `asset-size`, `import-hotspots`, `all`). All ops are read-only and require the daemon. See [`project-diagnostics.md`](project-diagnostics.md). |
 | `/playmode <start\|stop\|pause\|resume\|step>` |  | Control Unity Editor Play Mode. |
-| `/playmode start` |  | Enter Play Mode. (PrivilegedExec) |
-| `/playmode stop` |  | Exit Play Mode and restore edit-time state. (PrivilegedExec) |
+| `/playmode start` |  | Enter Play Mode. Reports success once the Editor is in Play Mode; a refused start (compile errors, a script that cancels it) or a transition that does not finish within 120s fails with the reason. (PrivilegedExec) |
+| `/playmode stop` |  | Exit Play Mode and restore edit-time state. Reports success once the Editor is back in Edit Mode. (PrivilegedExec) |
 | `/playmode pause` |  | Pause the active Play Mode session. (SafeWrite) |
 | `/playmode resume` |  | Resume a paused Play Mode session. (SafeWrite) |
 | `/playmode step` |  | Advance the game by exactly one frame. Only valid while paused. (SafeWrite) |
@@ -1011,8 +1011,8 @@ Interact directly with the active environment. Mutating operations run in the at
 | `console dump [--type <type>] [--limit <n>]` |  | Dump Unity log entries as structured JSON (type: error\|warning\|log). (SafeRead) |
 | `console tail [--follow]` |  | Stream recent console output. (SafeRead) |
 | `console clear` |  | Clear the Unity console log. |
-| `playmode start` |  | Enter Play Mode. (PrivilegedExec) |
-| `playmode stop` |  | Exit Play Mode. (PrivilegedExec) |
+| `playmode start` |  | Enter Play Mode, and wait until the Editor is in it. (PrivilegedExec) |
+| `playmode stop` |  | Exit Play Mode, and wait until the Editor is back in Edit Mode. (PrivilegedExec) |
 | `playmode pause` |  | Pause Play Mode. (SafeWrite) |
 | `playmode resume` |  | Resume paused Play Mode. (SafeWrite) |
 | `playmode step` |  | Advance one frame while paused. (SafeWrite) |
