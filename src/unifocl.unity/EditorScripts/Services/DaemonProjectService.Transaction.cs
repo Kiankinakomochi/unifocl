@@ -597,7 +597,7 @@ namespace UniFocl.EditorBridge
 
         private static bool IsValidAssetPath(string? assetPath)
         {
-            if (string.IsNullOrWhiteSpace(assetPath) || assetPath.Contains("..", StringComparison.Ordinal))
+            if (string.IsNullOrWhiteSpace(assetPath) || assetPath!.Contains("..", StringComparison.Ordinal))
             {
                 return false;
             }

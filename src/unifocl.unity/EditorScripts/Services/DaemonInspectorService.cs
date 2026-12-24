@@ -565,7 +565,7 @@ namespace UniFocl.EditorBridge
                 }
 
                 var name = component.GetType().Name;
-                if (TryScore(query, name, out var componentScore))
+                if (TryScore(query!, name, out var componentScore))
                 {
                     results.Add(new InspectorSearchResult
                     {
@@ -585,7 +585,7 @@ namespace UniFocl.EditorBridge
 
                 foreach (var field in EnumerateFields(component))
                 {
-                    if (!TryScore(query, field.name, out var fieldScore))
+                    if (!TryScore(query!, field.name, out var fieldScore))
                     {
                         continue;
                     }
@@ -631,7 +631,7 @@ namespace UniFocl.EditorBridge
             }
 
             var serializedObject = new SerializedObject(component);
-            var property = FindPropertyByNameOrPath(serializedObject, fieldName);
+            var property = FindPropertyByNameOrPath(serializedObject, fieldName!);
             if (property is null || property.propertyType != SerializedPropertyType.ObjectReference)
             {
                 return Array.Empty<InspectorSearchResult>();
@@ -1031,7 +1031,7 @@ namespace UniFocl.EditorBridge
             }
 
             var serializedObject = new SerializedObject(component);
-            var property = FindPropertyByNameOrPath(serializedObject, fieldName);
+            var property = FindPropertyByNameOrPath(serializedObject, fieldName!);
             if (property is null)
             {
                 error = $"serialized field was not found: {fieldName}";
@@ -1078,7 +1078,7 @@ namespace UniFocl.EditorBridge
             }
 
             var serializedObject = new SerializedObject(component);
-            var property = FindPropertyByNameOrPath(serializedObject, fieldName);
+            var property = FindPropertyByNameOrPath(serializedObject, fieldName!);
             if (property is null)
             {
                 error = $"serialized field was not found: {fieldName}";
@@ -1145,7 +1145,7 @@ namespace UniFocl.EditorBridge
                 return false;
             }
 
-            if (ComponentTypeLookup.TryGetValue(token.Trim(), out var exact))
+            if (ComponentTypeLookup.TryGetValue(token!.Trim(), out var exact))
             {
                 componentType = exact;
                 return true;
@@ -2282,7 +2282,7 @@ namespace UniFocl.EditorBridge
                     lookup[NormalizeTypeLookupKey(type.Name)] = type;
                     if (!string.IsNullOrWhiteSpace(type.FullName))
                     {
-                        lookup[NormalizeTypeLookupKey(type.FullName)] = type;
+                        lookup[NormalizeTypeLookupKey(type.FullName!)] = type;
                     }
                 }
             }
@@ -2321,7 +2321,7 @@ namespace UniFocl.EditorBridge
                     lookup[NormalizeTypeLookupKey(type.Name)] = type;
                     if (!string.IsNullOrWhiteSpace(type.FullName))
                     {
-                        lookup[NormalizeTypeLookupKey(type.FullName)] = type;
+                        lookup[NormalizeTypeLookupKey(type.FullName!)] = type;
                     }
                 }
             }

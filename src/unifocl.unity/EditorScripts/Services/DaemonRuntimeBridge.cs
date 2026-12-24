@@ -231,7 +231,7 @@ namespace UniFocl.EditorBridge
         private static readonly ConcurrentDictionary<string, RuntimeJobState> Jobs = new();
 
         /// <summary>Submit a durable job to the attached player. Returns a job ID for polling.</summary>
-        public static async Task<string> SubmitJobAsync(
+        public static Task<string> SubmitJobAsync(
             string command, string argsJson = "{}", int timeoutMs = 60_000,
             CancellationToken cancellationToken = default)
         {
@@ -290,7 +290,7 @@ namespace UniFocl.EditorBridge
                 }
             }, CancellationToken.None);
 
-            return jobId;
+            return Task.FromResult(jobId);
         }
 
         public static RuntimeJobState? GetJobStatus(string jobId)

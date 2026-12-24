@@ -389,7 +389,7 @@ namespace UniFocl.EditorBridge
                             });
                         }
 
-                        buildUpdateMethod.Invoke(null, new object[] { contentStatePath });
+                        buildUpdateMethod.Invoke(null, new object[] { contentStatePath! });
                     }
                     else
                     {
@@ -864,7 +864,7 @@ namespace UniFocl.EditorBridge
             var projectRoot = GetProjectRoot();
             var buildRoot = string.IsNullOrWhiteSpace(requestedOutputPath)
                 ? Path.Combine(projectRoot, "Build", GetBuildTargetDisplayName(target), DateTime.UtcNow.ToString("yyyyMMdd-HHmmss"))
-                : ResolveAbsolutePath(projectRoot, requestedOutputPath);
+                : ResolveAbsolutePath(projectRoot, requestedOutputPath!);
             var productName = string.IsNullOrWhiteSpace(PlayerSettings.productName)
                 ? "UnityPlayer"
                 : PlayerSettings.productName;

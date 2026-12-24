@@ -183,6 +183,11 @@ internal sealed class EditorDependencyInitializerService
         {
             Path.Combine(packagePath, "Editor", "UniFocl.EditorBridge.asmdef"),
             Path.Combine(packagePath, "Runtime", "UniFocl.Runtime.asmdef"),
+            // Missing on packages installed before the response files shipped; forces a refresh.
+            Path.Combine(packagePath, "Editor", CompilerResponseFileName),
+            Path.Combine(packagePath, "Editor", "TestRunner", CompilerResponseFileName),
+            Path.Combine(packagePath, "Editor", "ProBuilder", CompilerResponseFileName),
+            Path.Combine(packagePath, "Runtime", CompilerResponseFileName),
             Path.Combine(packagePath, "Editor", "CLIDaemon.cs"),
             Path.Combine(packagePath, "Editor", "BridgeModels.cs"),
             Path.Combine(packagePath, "Editor", "Models", "DaemonBridgeModels.cs"),
@@ -313,6 +318,18 @@ internal sealed class EditorDependencyInitializerService
             return OperationResult.Fail($"failed to install embedded package ({ex.Message})");
         }
     }
+
+    private const string CompilerResponseFileName = "csc.rsp";
+    private const string NullableAnnotationsResponse = "-nullable:annotations\n";
+    // One entry per asmdef folder in the payload: Unity applies a csc.rsp only to the assembly
+    // defined in the same folder.
+    private static readonly string[] NullableAnnotationAssemblyDirs =
+    {
+        "Editor",
+        Path.Combine("Editor", "TestRunner"),
+        Path.Combine("Editor", "ProBuilder"),
+        "Runtime"
+    };
 
     private static OperationResult EnsureGlobalPayload()
     {
@@ -459,6 +476,16 @@ internal sealed class EditorDependencyInitializerService
             File.WriteAllText(Path.Combine(payloadPath, "Editor", "TestRunner", "UniFocl.EditorBridge.TestRunner.asmdef"), testRunnerAsmdef + Environment.NewLine, Encoding.UTF8);
             File.WriteAllText(Path.Combine(payloadPath, "Editor", "ProBuilder", "UniFocl.EditorBridge.ProBuilder.asmdef"), proBuilderAsmdef + Environment.NewLine, Encoding.UTF8);
             File.WriteAllText(Path.Combine(payloadPath, "Runtime", "UniFocl.Runtime.asmdef"), runtimeAsmdef + Environment.NewLine, Encoding.UTF8);
+
+            // Per-assembly compiler options. Some bridge sources use `?` reference-type annotations
+            // without a `#nullable` directive; Unity compiles with nullable disabled, so each of those
+            // annotations raised CS8632 in user projects (100+ warnings per compile). Annotations-only
+            // context accepts the `?` syntax without turning on flow analysis for files that never
+            // opted in. Files with an explicit `#nullable enable` keep full analysis.
+            foreach (var assemblyDir in NullableAnnotationAssemblyDirs)
+            {
+                File.WriteAllText(Path.Combine(payloadPath, assemblyDir, CompilerResponseFileName), NullableAnnotationsResponse, Encoding.UTF8);
+            }
 
             var resourceToTarget = new (string Resource, string RelativePath)[]
             {

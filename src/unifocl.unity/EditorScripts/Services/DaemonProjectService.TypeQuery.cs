@@ -237,7 +237,7 @@ namespace UniFocl.EditorBridge
                     lookup[NormalizeTypeLookupKey(type.Name)] = type;
                     if (!string.IsNullOrWhiteSpace(type.FullName))
                     {
-                        lookup[NormalizeTypeLookupKey(type.FullName)] = type;
+                        lookup[NormalizeTypeLookupKey(type.FullName!)] = type;
                     }
                 }
             }

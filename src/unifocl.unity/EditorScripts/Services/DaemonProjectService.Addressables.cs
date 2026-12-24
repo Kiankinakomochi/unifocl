@@ -679,7 +679,7 @@ namespace UniFocl.EditorBridge
                     continue;
                 }
 
-                if (TryRemoveAssetEntry(settings!, guid))
+                if (TryRemoveAssetEntry(settings!, guid!))
                 {
                     removedCount++;
                 }
@@ -1070,7 +1070,7 @@ namespace UniFocl.EditorBridge
                     byType[assetType] = typeCount + 1;
                     entries.Add(new AddressablesAnalyzeEntryDto
                     {
-                        guid = guid,
+                        guid = guid!,
                         assetPath = assetPath,
                         address = GetPropertyString(entry, "address") ?? string.Empty,
                         assetType = assetType,
@@ -1343,7 +1343,7 @@ namespace UniFocl.EditorBridge
                         continue;
                     }
 
-                    yield return new ProfileRef(id, name);
+                    yield return new ProfileRef(id!, name!);
                 }
 
                 yield break;
@@ -1400,7 +1400,7 @@ namespace UniFocl.EditorBridge
             var byName = InvokeString(profileSettings, "GetValueByName", profileId, variableName);
             if (!string.IsNullOrWhiteSpace(byName))
             {
-                return byName;
+                return byName!;
             }
 
             var variableId = ResolveVariableId(profileSettings, variableName);
@@ -1409,7 +1409,7 @@ namespace UniFocl.EditorBridge
                 var byId = InvokeString(profileSettings, "GetValueById", profileId, variableId!);
                 if (!string.IsNullOrWhiteSpace(byId))
                 {
-                    return byId;
+                    return byId!;
                 }
             }
 
@@ -1426,7 +1426,7 @@ namespace UniFocl.EditorBridge
             var evaluated = InvokeString(profileSettings, "EvaluateString", profileId, value);
             if (!string.IsNullOrWhiteSpace(evaluated))
             {
-                return evaluated;
+                return evaluated!;
             }
 
             evaluated = InvokeString(profileSettings, "EvaluateString", value, profileId);
